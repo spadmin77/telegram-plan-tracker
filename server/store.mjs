@@ -13,10 +13,10 @@ import {
 } from './permissions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const DB_PATH = path.join(DATA_DIR, 'db.json');
+const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
+const REDIS_DB_KEY = process.env.REDIS_DB_KEY || 'plan_tracker:db:v1';
 
-function createEmptyDb() {
+export function createEmptyDb() {
   return {
     workspaces: {
       [SHARED_WORKSPACE_ID]: createInitialPlan(),
@@ -33,7 +33,7 @@ function createEmptyDb() {
 function normalizeUser(user) {
   const approvalStatus = isValidApprovalStatus(user.approvalStatus)
     ? user.approvalStatus
-    : 'approved'; // existing pre-migration users stay approved
+    : 'approved';
   const workspaceMode = isValidWorkspaceMode(user.workspaceMode)
     ? user.workspaceMode
     : 'shared';
@@ -49,51 +49,135 @@ function normalizeUser(user) {
   };
 }
 
-export function loadDb() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (!fs.existsSync(DB_PATH)) {
-    const fresh = createEmptyDb();
-    saveDb(fresh);
-    return fresh;
+export function normalizeDb(parsed) {
+  if (!parsed || typeof parsed !== 'object') return createEmptyDb();
+  const workspaces =
+    parsed.workspaces && typeof parsed.workspaces === 'object' ? { ...parsed.workspaces } : {};
+  if (
+    !workspaces[SHARED_WORKSPACE_ID] ||
+    !Array.isArray(workspaces[SHARED_WORKSPACE_ID].activities)
+  ) {
+    workspaces[SHARED_WORKSPACE_ID] =
+      parsed.plan && Array.isArray(parsed.plan.activities) ? parsed.plan : createInitialPlan();
   }
-  try {
-    const raw = fs.readFileSync(DB_PATH, 'utf8');
-    const parsed = JSON.parse(raw);
 
-    const workspaces =
-      parsed.workspaces && typeof parsed.workspaces === 'object' ? { ...parsed.workspaces } : {};
-    if (!workspaces[SHARED_WORKSPACE_ID] || !Array.isArray(workspaces[SHARED_WORKSPACE_ID].activities)) {
-      // Migrate legacy single `plan` into shared Beriyaansii workspace
-      workspaces[SHARED_WORKSPACE_ID] =
-        parsed.plan && Array.isArray(parsed.plan.activities) ? parsed.plan : createInitialPlan();
-    }
-
-    return {
-      workspaces,
-      settings: {
-        defaultUserPermissions: Array.isArray(parsed.settings?.defaultUserPermissions)
-          ? sanitizePermissions(parsed.settings.defaultUserPermissions)
-          : [...DEFAULT_USER_PERMISSIONS],
-        requireApproval:
-          typeof parsed.settings?.requireApproval === 'boolean'
-            ? parsed.settings.requireApproval
-            : true,
-      },
-      users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
-      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-    };
-  } catch {
-    const fresh = createEmptyDb();
-    saveDb(fresh);
-    return fresh;
-  }
+  return {
+    workspaces,
+    settings: {
+      defaultUserPermissions: Array.isArray(parsed.settings?.defaultUserPermissions)
+        ? sanitizePermissions(parsed.settings.defaultUserPermissions)
+        : [...DEFAULT_USER_PERMISSIONS],
+      requireApproval:
+        typeof parsed.settings?.requireApproval === 'boolean'
+          ? parsed.settings.requireApproval
+          : true,
+    },
+    users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
+    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+  };
 }
 
-export function saveDb(db) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  const tmpPath = `${DB_PATH}.${process.pid}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tmpPath, DB_PATH);
+export function getRedisConfig(env = process.env) {
+  const url = (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
+  const token = (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || '').trim();
+  if (!url || !token) return null;
+  return { url, token };
+}
+
+export function getStorageMode(env = process.env) {
+  if (getRedisConfig(env)) return 'redis';
+  if (env.VERCEL === '1') return 'unconfigured';
+  return 'file';
+}
+
+export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
+  const redis = getRedisConfig(env);
+  const mode = getStorageMode(env);
+  const dataDir = env.DATA_DIR || DEFAULT_DATA_DIR;
+  const dbPath = path.join(dataDir, 'db.json');
+
+  async function redisCommand(command) {
+    const res = await fetchImpl(redis.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${redis.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(command),
+    });
+    if (!res.ok) {
+      throw new Error(`Redis REST error (${res.status})`);
+    }
+    const data = await res.json();
+    if (data.error) {
+      throw new Error(`Redis command error: ${data.error}`);
+    }
+    return data.result;
+  }
+
+  async function load() {
+    if (mode === 'redis') {
+      const raw = await redisCommand(['GET', REDIS_DB_KEY]);
+      if (!raw) {
+        const fresh = createEmptyDb();
+        await save(fresh);
+        return fresh;
+      }
+      try {
+        return normalizeDb(typeof raw === 'string' ? JSON.parse(raw) : raw);
+      } catch {
+        const fresh = createEmptyDb();
+        await save(fresh);
+        return fresh;
+      }
+    }
+
+    if (mode === 'unconfigured') {
+      const err = new Error(
+        'Persistent storage is not configured on Vercel. Connect Upstash Redis (KV_REST_API_URL / KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+
+    fs.mkdirSync(dataDir, { recursive: true });
+    if (!fs.existsSync(dbPath)) {
+      const fresh = createEmptyDb();
+      await save(fresh);
+      return fresh;
+    }
+    try {
+      const raw = fs.readFileSync(dbPath, 'utf8');
+      return normalizeDb(JSON.parse(raw));
+    } catch {
+      const fresh = createEmptyDb();
+      await save(fresh);
+      return fresh;
+    }
+  }
+
+  async function save(db) {
+    pruneExpiredSessions(db);
+    const serialized = JSON.stringify(db);
+
+    if (mode === 'redis') {
+      await redisCommand(['SET', REDIS_DB_KEY, serialized]);
+      return;
+    }
+
+    if (mode === 'unconfigured') {
+      const err = new Error('Persistent storage is not configured on Vercel.');
+      err.statusCode = 503;
+      throw err;
+    }
+
+    fs.mkdirSync(dataDir, { recursive: true });
+    const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tmpPath, dbPath);
+  }
+
+  return { mode, load, save };
 }
 
 export function pruneExpiredSessions(db) {

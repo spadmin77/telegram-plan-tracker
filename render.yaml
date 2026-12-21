@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: telegram-plan-tracker
+    runtime: node
+    plan: starter
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    disk:
+      name: plan-data
+      mountPath: /app/server/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /app/server/data
+      - key: ALLOW_DEV_LOGIN
+        value: "false"
+      - key: BOT_TOKEN
+        sync: false
+      - key: BOT_USERNAME
+        sync: false
+      - key: WEBAPP_URL
+        sync: false
+      - key: SUPERADMIN_IDS
+        sync: false

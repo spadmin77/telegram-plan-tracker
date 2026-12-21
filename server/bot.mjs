@@ -21,7 +21,11 @@ export function createBotService({
   fetchImpl = fetch,
 }) {
   const enabled = Boolean(botToken);
-  const hasHttpsWebApp = Boolean(webAppUrl && webAppUrl.startsWith('https://'));
+  const cleanUrl = String(webAppUrl || '').trim().replace(/\/+$/, '');
+  const isPlaceholderUrl = !cleanUrl || /example\.com/i.test(cleanUrl);
+  const hasHttpsWebApp = Boolean(
+    cleanUrl && cleanUrl.startsWith('https://') && !isPlaceholderUrl
+  );
   const apiBase = enabled ? `https://api.telegram.org/bot${botToken}` : '';
   let stopped = false;
 
@@ -39,8 +43,7 @@ export function createBotService({
     return data.result;
   }
 
-  function getApproverChatIds() {
-    const db = getDb();
+  function getApproverChatIds(db) {
     const ids = new Set();
     for (const id of superadminIds) {
       if (isNumericTelegramId(id)) ids.add(id);
@@ -57,10 +60,9 @@ export function createBotService({
     return [...ids];
   }
 
-  function isApproverId(telegramId) {
+  function isApproverId(db, telegramId) {
     const id = String(telegramId);
     if (superadminIds.has(id)) return true;
-    const db = getDb();
     const actor = db.users.find((u) => u.telegramId === id);
     return Boolean(
       actor &&
@@ -88,7 +90,7 @@ export function createBotService({
         [
           {
             text: 'Open Plan App',
-            web_app: { url: webAppUrl },
+            web_app: { url: cleanUrl },
           },
         ],
       ],
@@ -97,18 +99,18 @@ export function createBotService({
     };
   }
 
-  async function notifyAdminsOfAccessRequest(user, force = false) {
+  async function notifyAdminsOfAccessRequest(db, user, force = false) {
     if (!enabled || !user || user.approvalStatus !== 'pending') return false;
     const now = Date.now();
     if (!force && user.lastNotifiedAt && now - user.lastNotifiedAt < NOTIFY_COOLDOWN_MS) {
       return false;
     }
 
-    const recipients = getApproverChatIds().filter((id) => id !== user.telegramId);
+    const recipients = getApproverChatIds(db).filter((id) => id !== user.telegramId);
     if (recipients.length === 0) return false;
 
     user.lastNotifiedAt = now;
-    persist();
+    await persist(db);
 
     const text =
       `🔔 New Access Request\n\n` +
@@ -145,7 +147,7 @@ export function createBotService({
         };
         if (hasHttpsWebApp) {
           payload.reply_markup = {
-            inline_keyboard: [[{ text: 'Open Mini App', web_app: { url: webAppUrl } }]],
+            inline_keyboard: [[{ text: 'Open Mini App', web_app: { url: cleanUrl } }]],
           };
         }
         await tgCall('sendMessage', payload);
@@ -160,13 +162,13 @@ export function createBotService({
     }
   }
 
-  async function handleCallbackQuery(callbackQuery) {
+  async function handleCallbackQuery(callbackQuery, db) {
     const queryId = callbackQuery.id;
     const fromId = String(callbackQuery.from?.id || '');
     const data = String(callbackQuery.data || '');
     const msg = callbackQuery.message;
 
-    if (!isApproverId(fromId)) {
+    if (!isApproverId(db, fromId)) {
       await tgCall('answerCallbackQuery', {
         callback_query_id: queryId,
         text: 'Unauthorized: admin access required.',
@@ -192,7 +194,7 @@ export function createBotService({
       return;
     }
 
-    const updated = setUserApproval(targetId, action, mode, fromId);
+    const updated = await setUserApproval(db, targetId, action, mode, fromId);
     if (!updated) {
       await tgCall('answerCallbackQuery', {
         callback_query_id: queryId,
@@ -224,7 +226,7 @@ export function createBotService({
     await notifyUserAccessChanged(updated);
   }
 
-  async function handleMessage(msg) {
+  async function handleMessage(msg, db) {
     if (!msg || !msg.chat || !msg.from) return;
     const chatId = msg.chat.id;
     const fromId = String(msg.from.id);
@@ -236,9 +238,7 @@ export function createBotService({
       photoUrl: '',
     };
 
-    // Handle summary sent via Telegram.WebApp.sendData()
     if (msg.web_app_data?.data) {
-      const db = getDb();
       const sender = db.users.find((u) => u.telegramId === fromId);
       if (!sender || sender.approvalStatus !== 'approved') {
         await tgCall('sendMessage', {
@@ -269,8 +269,8 @@ export function createBotService({
     const cmd = rawCmd.toLowerCase().split('@')[0];
 
     if (cmd === '/start' || cmd === '/plan') {
-      const user = upsertTelegramUser(profile, null, false);
-      persist();
+      const user = upsertTelegramUser(db, profile, null, false);
+      await persist(db);
 
       if (user.approvalStatus === 'approved') {
         const desc =
@@ -287,7 +287,7 @@ export function createBotService({
           text: '🚫 Access to this app has been disabled for your account.',
         });
       } else {
-        await notifyAdminsOfAccessRequest(user);
+        await notifyAdminsOfAccessRequest(db, user);
         await tgCall('sendMessage', {
           chat_id: chatId,
           text:
@@ -299,17 +299,14 @@ export function createBotService({
       return;
     }
 
-    // Admin / Superadmin bot commands
     if (['/pending', '/users', '/approve', '/allow', '/block'].includes(cmd)) {
-      if (!isApproverId(fromId)) {
+      if (!isApproverId(db, fromId)) {
         await tgCall('sendMessage', {
           chat_id: chatId,
           text: 'Unauthorized: admin command.',
         });
         return;
       }
-
-      const db = getDb();
 
       if (cmd === '/pending') {
         const pending = db.users.filter((u) => u.approvalStatus === 'pending');
@@ -344,7 +341,7 @@ export function createBotService({
 
       if ((cmd === '/approve' || cmd === '/allow') && arg1) {
         const mode = arg2 === 'shared' || arg2 === 'team' ? 'shared' : 'own';
-        const updated = setUserApproval(arg1, 'approved', mode, fromId);
+        const updated = await setUserApproval(db, arg1, 'approved', mode, fromId);
         if (!updated) {
           await tgCall('sendMessage', {
             chat_id: chatId,
@@ -361,7 +358,7 @@ export function createBotService({
       }
 
       if (cmd === '/block' && arg1) {
-        const updated = setUserApproval(arg1, 'blocked', null, fromId);
+        const updated = await setUserApproval(db, arg1, 'blocked', null, fromId);
         if (!updated) {
           await tgCall('sendMessage', { chat_id: chatId, text: `User ${arg1} not found.` });
           return;
@@ -381,16 +378,17 @@ export function createBotService({
     }
   }
 
-  async function handleUpdate(update) {
+  async function handleUpdate(update, providedDb = null) {
+    const db = providedDb || (await getDb());
     if (update.callback_query) {
-      await handleCallbackQuery(update.callback_query);
+      await handleCallbackQuery(update.callback_query, db);
     } else if (update.message) {
-      await handleMessage(update.message);
+      await handleMessage(update.message, db);
     }
   }
 
-  async function configureBot() {
-    if (!enabled) return;
+  async function configureBot({ webhookUrl, webhookSecret } = {}) {
+    if (!enabled) return { configured: false };
     await tgCall('setMyCommands', {
       commands: [
         { command: 'start', description: 'Open app or request access' },
@@ -400,15 +398,34 @@ export function createBotService({
         { command: 'block', description: 'Admin: block <id>' },
       ],
     });
+
+    let menuButtonSet = false;
     if (hasHttpsWebApp) {
       await tgCall('setChatMenuButton', {
         menu_button: {
           type: 'web_app',
           text: 'Plan App',
-          web_app: { url: webAppUrl },
+          web_app: { url: cleanUrl },
         },
       });
+      menuButtonSet = true;
+    } else if (isPlaceholderUrl) {
+      console.warn(
+        '  WEBAPP_URL is unset or still a placeholder (example.com) — skipping Telegram menu button.'
+      );
     }
+
+    let webhookSet = false;
+    if (webhookUrl && webhookSecret) {
+      await tgCall('setWebhook', {
+        url: webhookUrl,
+        secret_token: webhookSecret,
+        allowed_updates: ['message', 'callback_query'],
+      });
+      webhookSet = true;
+    }
+
+    return { configured: true, menuButtonSet, webhookSet };
   }
 
   async function startPolling() {
@@ -441,8 +458,10 @@ export function createBotService({
 
   return {
     enabled,
+    hasHttpsWebApp,
     notifyAdminsOfAccessRequest,
     notifyUserAccessChanged,
+    configureBot,
     handleUpdate,
     startPolling,
     stop: () => {

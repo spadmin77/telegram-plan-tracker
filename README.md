@@ -1,51 +1,42 @@
-# Plan Tracker — Telegram Mini App (with Bot Approval & Permission Matrix)
+# Plan Tracker — Telegram Mini App (Vercel Serverless + Upstash Redis + Bot Approval)
 
-Mobile-first Telegram Mini App originally seeded from **`Karoora bara 2019 beriyaansii.xlsx`** (*Waldaa Guutuu Wangeelaa Buraayyuuttii — Karoora Waggaa 2019 garee Beriyaansii*), now ready for **anyone you approve through your Telegram Bot**.
+Mobile-first Telegram Mini App with verified **Telegram Login**, **Telegram Bot approval workflow**, **isolated user workspaces**, and a **Permission Matrix** RBAC system. Runs seamlessly **100% on Vercel** (with Upstash Redis + Telegram Webhook) or locally as a single Node.js server (`server/index.mjs`).
 
-The original Excel file in this folder is preserved untouched.
+## Vercel Setup (100% Serverless, Free Tier)
 
-## How Bot Approval Works
+1. **Attach Upstash Redis on Vercel**:
+   - Open your Vercel project → **Storage** (or **Marketplace**) → add **Upstash Redis** (free tier).
+   - Vercel automatically injects `KV_REST_API_URL` and `KV_REST_API_TOKEN` (the app also accepts `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN`).
+2. **Add Environment Variables in Vercel** (Settings → Environment Variables):
+   - `BOT_TOKEN` — token from `@BotFather`
+   - `BOT_USERNAME` — bot username **without `@`** (e.g., `plan_trackerbot`)
+   - `WEBAPP_URL` — your Vercel HTTPS URL (e.g., `https://siawa-plan-tracker.vercel.app`)
+   - `SUPERADMIN_IDS` — optional comma-separated numeric Telegram user IDs (if empty, the first real Telegram user becomes `superadmin`)
+   - `ALLOW_DEV_LOGIN` — `false` (auto-disabled whenever `BOT_TOKEN` is set)
+3. **Redeploy**, then verify `https://<your-app>.vercel.app/api/health` returns:
+   `{"ok":true,"storage":"redis","botConfigured":true,"telegramLoginEnabled":true}`
+4. **Register the Telegram Webhook & Menu Button** (one command locally with `.env` filled, or `POST /api/admin/telegram/sync` as `superadmin`):
+   ```powershell
+   npm run webhook:setup
+   ```
+5. **Enable the Browser Login Widget** in `@BotFather`:
+   - Run `/setdomain` → choose your bot → enter `<your-app>.vercel.app`.
 
-1. Someone sends `/start` to your Telegram bot (or opens the Mini App / Telegram Login).
-2. Unless they are already approved (or in `SUPERADMIN_IDS`), they are placed in **Pending Approval** status and see **zero plan data**.
-3. Your Telegram bot immediately sends **you** (and any approved admins) a message with inline buttons:
-   - **✅ Approve (Own Plan)** — gives the user their **own isolated workspace** where they can customize Team Name / Organization / Year / Currency, add activities, track budget, and import/export their own `.xlsx` / `.csv` files.
-   - **👥 Approve (Shared)** — adds the user to the shared team plan (`ws-beriyaansii`), controlled by the **Permission Matrix**.
-   - **🚫 Block** — denies access and revokes any active session immediately.
-4. You can also manage approvals & roles anytime from:
-   - **Telegram bot commands**: `/pending`, `/users`, `/approve <telegramId> [own|shared]`, `/block <telegramId>`
-   - **In-app Permission Matrix tab**: toggle global **Require bot approval**, review pending requests, switch users between **Own Plan** and **Shared Plan**, change roles (`superadmin` only), and toggle the 12 feature permissions.
+## Bot Approval Workflow & Roles
 
-## Roles
+1. New user sends `/start` to your bot or opens the Mini App / Telegram Login.
+2. They enter **Pending Approval** (zero plan data exposed; API returns `403 APPROVAL_REQUIRED`).
+3. Admins/Superadmin receive inline Telegram buttons:
+   - **✅ Approve (Own Plan)** — isolated personal workspace (`ws-<telegramId>`), full editing + custom team/org/year/currency + Excel/CSV import/export.
+   - **👥 Approve (Shared)** — joins the shared team plan (`ws-beriyaansii`), controlled by the **Permission Matrix**.
+   - **🚫 Block** — denies access and immediately revokes active sessions.
+4. Bot commands for admins: `/pending`, `/users`, `/approve <telegramId> [own|shared]`, `/block <telegramId>`.
 
-- **`superadmin`**: Full access to all 12 features, manages roles (`user` ↔ `admin` ↔ `superadmin`), bot approval queue, and Permission Matrix.
-- **`admin`**: Full access to all 12 features, manages bot approval queue, user workspaces, and Permission Matrix for shared-plan users.
-- **`user` (Own Plan)**: Full access to their **own private plan workspace** only — cannot view the shared team plan or other users' plans, and cannot open Permission Matrix.
-- **`user` (Shared Plan)**: Accesses only the features enabled in the **Permission Matrix**.
-
-## Run & Deploy
+## Local Run
 
 ```powershell
 npm install
 npm run build
-```
-
-### Production (single process: API + UI + Telegram Bot)
-1. Get `BOT_TOKEN` and `BOT_USERNAME` from `@BotFather`.
-2. Run `/setdomain` in `@BotFather` for your HTTPS domain (required for the browser Telegram Login Widget).
-3. Start the server:
-   ```powershell
-   $env:BOT_TOKEN="YOUR_BOT_TOKEN"
-   $env:BOT_USERNAME="your_bot_username"
-   $env:WEBAPP_URL="https://your-deployed-url.example.com"
-   $env:SUPERADMIN_IDS="YOUR_TELEGRAM_NUMERIC_ID"
-   npm start
-   ```
-   *(If `SUPERADMIN_IDS` is empty, the first real Telegram user who runs `/start` or signs in becomes `superadmin`.)*
-
-### Local Testing (no `BOT_TOKEN`)
-```powershell
-$env:ALLOW_DEV_LOGIN="true"
 npm start
 ```
-Then open `http://localhost:3001/` — includes `Superadmin`, `Admin`, `User`, and `New User (Pending)` quick buttons (automatically disabled whenever `BOT_TOKEN` is set).
+*(When Redis env vars are not set locally, data persists to `server/data/db.json` and the bot uses long-polling. Do not run local polling at the same time as a Vercel webhook.)*
