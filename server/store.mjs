@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createClient } from 'redis';
 import {
   DEFAULT_USER_PERMISSIONS,
   SHARED_WORKSPACE_ID,
@@ -15,6 +16,9 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
 const REDIS_DB_KEY = process.env.REDIS_DB_KEY || 'plan_tracker:db:v1';
+
+// Cache TCP Redis client across warm serverless invocations
+const tcpClientCache = new Map();
 
 export function createEmptyDb() {
   return {
@@ -84,7 +88,7 @@ export function getRedisConfig(env = process.env) {
     return { url: directUrl.replace(/\/+$/, ''), token: directToken };
   }
 
-  // Support custom-prefixed Vercel Marketplace Redis integrations
+  // Support custom-prefixed Vercel Marketplace Upstash REST integrations
   for (const [key, val] of Object.entries(env)) {
     const url = typeof val === 'string' ? val.trim() : '';
     if (!url) continue;
@@ -97,32 +101,76 @@ export function getRedisConfig(env = process.env) {
   return null;
 }
 
-export function hasTcpOnlyRedisEnv(env = process.env) {
-  return Object.entries(env).some(
-    ([key, val]) =>
-      typeof val === 'string' &&
-      val.trim().length > 0 &&
-      (key === 'REDIS_URL' || key === 'KV_URL' || key.endsWith('_REDIS_URL') || key.endsWith('_KV_URL'))
-  );
+export function getTcpRedisUrl(env = process.env) {
+  const direct = (env.REDIS_URL || env.KV_URL || '').trim();
+  if (direct.startsWith('redis://') || direct.startsWith('rediss://')) {
+    return direct;
+  }
+  for (const [key, val] of Object.entries(env)) {
+    if (typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (!trimmed.startsWith('redis://') && !trimmed.startsWith('rediss://')) continue;
+    if (key.endsWith('_REDIS_URL') || key.endsWith('_KV_URL')) {
+      return trimmed;
+    }
+  }
+  return null;
 }
 
 export function getStorageMode(env = process.env) {
   if (getRedisConfig(env)) return 'redis';
+  if (getTcpRedisUrl(env)) return 'redis-tcp';
   if (env.VERCEL === '1') return 'unconfigured';
   return 'file';
 }
 
+async function getConnectedTcpClient(url) {
+  const cached = tcpClientCache.get(url);
+  if (cached) {
+    const client = await cached.catch(() => null);
+    if (client && client.isOpen) return client;
+    tcpClientCache.delete(url);
+  }
+
+  const promise = (async () => {
+    const client = createClient({
+      url,
+      socket: {
+        connectTimeout: 6000,
+        reconnectStrategy: (retries) => {
+          if (retries > 2) return new Error('Redis reconnect limit reached');
+          return 250;
+        },
+      },
+    });
+    client.on('error', (err) => {
+      console.error('Redis TCP error:', err.message);
+    });
+    await client.connect();
+    return client;
+  })();
+
+  tcpClientCache.set(url, promise);
+  try {
+    return await promise;
+  } catch (err) {
+    tcpClientCache.delete(url);
+    throw err;
+  }
+}
+
 export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
-  const redis = getRedisConfig(env);
+  const restRedis = getRedisConfig(env);
+  const tcpRedisUrl = restRedis ? null : getTcpRedisUrl(env);
   const mode = getStorageMode(env);
   const dataDir = env.DATA_DIR || DEFAULT_DATA_DIR;
   const dbPath = path.join(dataDir, 'db.json');
 
-  async function redisCommand(command) {
-    const res = await fetchImpl(redis.url, {
+  async function redisRestCommand(command) {
+    const res = await fetchImpl(restRedis.url, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${redis.token}`,
+        Authorization: `Bearer ${restRedis.token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(command),
@@ -137,9 +185,23 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
     return data.result;
   }
 
+  async function ping() {
+    if (mode === 'redis') {
+      await redisRestCommand(['PING']);
+      return true;
+    }
+    if (mode === 'redis-tcp') {
+      const client = await getConnectedTcpClient(tcpRedisUrl);
+      await client.ping();
+      return true;
+    }
+    if (mode === 'file') return true;
+    return false;
+  }
+
   async function load() {
     if (mode === 'redis') {
-      const raw = await redisCommand(['GET', REDIS_DB_KEY]);
+      const raw = await redisRestCommand(['GET', REDIS_DB_KEY]);
       if (!raw) {
         const fresh = createEmptyDb();
         await save(fresh);
@@ -154,9 +216,26 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
       }
     }
 
+    if (mode === 'redis-tcp') {
+      const client = await getConnectedTcpClient(tcpRedisUrl);
+      const raw = await client.get(REDIS_DB_KEY);
+      if (!raw) {
+        const fresh = createEmptyDb();
+        await save(fresh);
+        return fresh;
+      }
+      try {
+        return normalizeDb(JSON.parse(raw));
+      } catch {
+        const fresh = createEmptyDb();
+        await save(fresh);
+        return fresh;
+      }
+    }
+
     if (mode === 'unconfigured') {
       const err = new Error(
-        'Persistent storage is not configured on Vercel. Connect Upstash Redis (KV_REST_API_URL / KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN).'
+        'Persistent storage is not configured on Vercel. Connect Redis (REDIS_URL / KV_REST_API_URL / UPSTASH_REDIS_REST_URL).'
       );
       err.statusCode = 503;
       throw err;
@@ -183,7 +262,13 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
     const serialized = JSON.stringify(db);
 
     if (mode === 'redis') {
-      await redisCommand(['SET', REDIS_DB_KEY, serialized]);
+      await redisRestCommand(['SET', REDIS_DB_KEY, serialized]);
+      return;
+    }
+
+    if (mode === 'redis-tcp') {
+      const client = await getConnectedTcpClient(tcpRedisUrl);
+      await client.set(REDIS_DB_KEY, serialized);
       return;
     }
 
@@ -199,7 +284,7 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
     fs.renameSync(tmpPath, dbPath);
   }
 
-  return { mode, load, save };
+  return { mode, ping, load, save };
 }
 
 export function pruneExpiredSessions(db) {

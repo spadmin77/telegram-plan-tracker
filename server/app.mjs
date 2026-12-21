@@ -22,7 +22,6 @@ import {
   createStore,
   ensureWorkspaceForUser,
   formatPublicUser,
-  hasTcpOnlyRedisEnv,
 } from './store.mjs';
 
 const SESSION_COOKIE = 'ber_session';
@@ -428,7 +427,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   }
 
   async function handleApi(req, res, pathname, method) {
-    // Public health check
+    // Public health check (pings Redis when configured to confirm live connectivity)
     if (pathname === '/api/health' && method === 'GET') {
       const body = {
         ok: true,
@@ -436,8 +435,16 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         botConfigured: Boolean(botToken),
         telegramLoginEnabled: Boolean(botToken && botUsername),
       };
-      if (store.mode === 'unconfigured' && hasTcpOnlyRedisEnv(env)) {
-        body.tcpRedisOnly = true;
+      if (store.mode === 'redis' || store.mode === 'redis-tcp') {
+        try {
+          await store.ping();
+          body.storageConnected = true;
+        } catch (err) {
+          body.ok = false;
+          body.storageConnected = false;
+          body.storageError = err instanceof Error ? err.message : 'Redis ping failed';
+          return sendJson(res, 503, body);
+        }
       }
       return sendJson(res, 200, body);
     }
