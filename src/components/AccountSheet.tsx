@@ -1,20 +1,33 @@
 import { Check, Lock, LogOut, Shield, X } from 'lucide-react';
 import { getUserInitials } from '../lib/format';
-import { ALL_PERMISSIONS, type AuthUser } from '../types';
+import { ALL_PERMISSIONS, type AuthUser, type PlanSummary } from '../types';
 import type { Strings } from '../lib/i18n';
 
 interface Props {
   user: AuthUser;
+  activePlan: PlanSummary | null;
   t: Strings;
   onLogout: () => void;
   onClose: () => void;
 }
 
-export function AccountSheet({ user, t, onLogout, onClose }: Props) {
+export function AccountSheet({ user, activePlan, t, onLogout, onClose }: Props) {
   const fullName = [user.firstName, user.lastName].filter(Boolean).join(' ');
   const initials = getUserInitials(user.firstName, user.lastName);
-  const isPrivileged = user.role === 'superadmin' || user.role === 'admin';
-  const permSet = new Set(user.effectivePermissions);
+  const role = activePlan?.role ?? 'member';
+  const isPrivileged = role === 'owner' || role === 'admin';
+  const effectivePermissions = activePlan?.effectivePermissions ?? [];
+  const permSet = new Set(effectivePermissions);
+
+  const creatorBadge = user.isSuperadmin
+    ? { label: t.auth.superadminBadge, cls: 'role-pill-owner' }
+    : user.creatorStatus === 'approved'
+      ? { label: t.auth.creatorApproved, cls: 'badge badge-accent' }
+      : user.creatorStatus === 'pending'
+        ? { label: t.auth.creatorPending, cls: 'badge badge-tbd' }
+        : user.creatorStatus === 'revoked'
+          ? { label: t.auth.creatorRevoked, cls: 'badge badge-blocked' }
+          : null;
 
   return (
     <div
@@ -37,7 +50,7 @@ export function AccountSheet({ user, t, onLogout, onClose }: Props) {
           </button>
         </div>
 
-        <div className="sheet-body" style={{ gap: 12 }}>
+        <div className="sheet-body" style={{ gap: 10 }}>
           <div className="account-profile">
             {user.photoUrl ? (
               <img src={user.photoUrl} alt={fullName} className="account-avatar-img" />
@@ -46,49 +59,55 @@ export function AccountSheet({ user, t, onLogout, onClose }: Props) {
             )}
             <div style={{ minWidth: 0, flex: 1 }}>
               <div className="account-name">{fullName}</div>
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                <span className={`role-pill role-pill-${user.role}`}>
-                  <Shield size={11} aria-hidden="true" />
-                  {t.roles[user.role]}
-                </span>
-                <span className="badge badge-neutral">
-                  {user.workspaceMode === 'own' ? t.planMeta.workspaceOwn : t.planMeta.workspaceShared}
-                </span>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 4 }}>
+                {activePlan && (
+                  <span className={`role-pill role-pill-${role}`}>
+                    <Shield size={11} aria-hidden="true" />
+                    {t.roles[role]}
+                  </span>
+                )}
+                {creatorBadge && <span className={creatorBadge.cls}>{creatorBadge.label}</span>}
                 {user.username && <span className="field-hint">@{user.username}</span>}
               </div>
+              {activePlan && (
+                <div className="field-hint" style={{ marginTop: 3 }}>
+                  {activePlan.teamName} · {activePlan.yearLabel}
+                </div>
+              )}
             </div>
           </div>
 
-          {isPrivileged ? (
-            <div className="account-all-access">
-              <Check size={15} aria-hidden="true" />
-              <span>{t.auth.allFeaturesEnabled}</span>
-            </div>
-          ) : (
-            <div className="field">
-              <span className="field-label tabular">
-                {t.auth.accessSummary} ({user.effectivePermissions.length}/{ALL_PERMISSIONS.length})
-              </span>
-              <div className="perm-chip-grid">
-                {ALL_PERMISSIONS.map((perm) => {
-                  const enabled = permSet.has(perm);
-                  return (
-                    <span
-                      key={perm}
-                      className={`perm-chip ${enabled ? 'enabled' : 'locked'}`}
-                    >
-                      {enabled ? (
-                        <Check size={12} aria-hidden="true" />
-                      ) : (
-                        <Lock size={12} aria-hidden="true" />
-                      )}
-                      {t.permissions[perm]}
-                    </span>
-                  );
-                })}
+          {activePlan &&
+            (isPrivileged ? (
+              <div className="account-all-access">
+                <Check size={15} aria-hidden="true" />
+                <span>{t.auth.allFeaturesEnabled}</span>
               </div>
-            </div>
-          )}
+            ) : (
+              <div className="field">
+                <span className="field-label tabular">
+                  {t.auth.accessSummary} ({effectivePermissions.length}/{ALL_PERMISSIONS.length})
+                </span>
+                <div className="perm-chip-grid">
+                  {ALL_PERMISSIONS.map((perm) => {
+                    const enabled = permSet.has(perm);
+                    return (
+                      <span
+                        key={perm}
+                        className={`perm-chip ${enabled ? 'enabled' : 'locked'}`}
+                      >
+                        {enabled ? (
+                          <Check size={12} aria-hidden="true" />
+                        ) : (
+                          <Lock size={12} aria-hidden="true" />
+                        )}
+                        {t.permissions[perm]}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
         </div>
 
         <div className="sheet-footer">

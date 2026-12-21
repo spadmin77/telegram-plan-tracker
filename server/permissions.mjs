@@ -1,4 +1,4 @@
-export const SHARED_WORKSPACE_ID = 'ws-shared';
+import crypto from 'node:crypto';
 
 export const ADMIN_ONLY_PERMISSIONS = [
   'create_activity',
@@ -40,35 +40,62 @@ export const DEFAULT_USER_PERMISSIONS = [
   'share_summary',
 ];
 
-export const ROLE_RANK = {
-  user: 1,
+export const PLAN_ROLE_RANK = {
+  member: 1,
   admin: 2,
-  superadmin: 3,
+  owner: 3,
 };
 
 const ADMIN_ONLY_SET = new Set(ADMIN_ONLY_PERMISSIONS);
 const USER_ALLOWED_SET = new Set(USER_CONFIGURABLE_PERMISSIONS);
 const ALL_ALLOWED_SET = new Set(ALL_PERMISSIONS);
 
-export function isValidRole(role) {
-  return role === 'user' || role === 'admin' || role === 'superadmin';
+// Unambiguous Crockford-like alphabet (no 0/O/1/I)
+const INVITE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+export function generatePlanId() {
+  return `p_${crypto.randomBytes(4).toString('hex')}`;
 }
 
-export function isValidApprovalStatus(status) {
+export function generateInviteCode() {
+  const bytes = crypto.randomBytes(8);
+  let raw = '';
+  for (let i = 0; i < 8; i++) {
+    raw += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return `${raw.slice(0, 4)}-${raw.slice(4)}`;
+}
+
+export function normalizeInviteCode(input) {
+  const cleaned = String(input || '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (cleaned.length !== 8) return cleaned;
+  return `${cleaned.slice(0, 4)}-${cleaned.slice(4)}`;
+}
+
+export function isValidPlanRole(role) {
+  return role === 'member' || role === 'admin' || role === 'owner';
+}
+
+export function isValidMemberStatus(status) {
   return status === 'pending' || status === 'approved' || status === 'blocked';
 }
 
-export function isValidWorkspaceMode(mode) {
-  return mode === 'shared' || mode === 'own';
+export function isValidCreatorStatus(status) {
+  return status === 'none' || status === 'pending' || status === 'approved' || status === 'revoked';
 }
 
-export function isWorkspaceAdmin(user) {
-  if (!user || (user.approvalStatus && user.approvalStatus !== 'approved')) return false;
-  return (
-    user.role === 'superadmin' ||
-    user.role === 'admin' ||
-    user.workspaceMode === 'own'
+export function isPlanAdmin(membership) {
+  return Boolean(
+    membership &&
+      membership.status === 'approved' &&
+      (membership.role === 'owner' || membership.role === 'admin')
   );
+}
+
+export function isPlanOwner(membership) {
+  return Boolean(membership && membership.status === 'approved' && membership.role === 'owner');
 }
 
 export function sanitizePermissions(input) {
@@ -81,53 +108,63 @@ export function sanitizeUserPermissions(input) {
   return [...new Set(input.filter((p) => typeof p === 'string' && USER_ALLOWED_SET.has(p)))];
 }
 
-export function resolveEffectivePermissions(user, defaultUserPermissions) {
-  if (user.approvalStatus && user.approvalStatus !== 'approved') {
+export function resolveMembershipPermissions(membership, defaultMemberPermissions) {
+  if (!membership || membership.status !== 'approved') {
     return [];
   }
-  if (user.role === 'superadmin' || user.role === 'admin') {
+  if (membership.role === 'owner' || membership.role === 'admin') {
     return [...ALL_PERMISSIONS];
   }
-  // A subscriber approved for their own private workspace administers their own plan.
-  if (user.workspaceMode === 'own') {
-    return [...ALL_PERMISSIONS];
+  if (Array.isArray(membership.customPermissions)) {
+    return sanitizeUserPermissions(membership.customPermissions);
   }
-  if (Array.isArray(user.customPermissions)) {
-    return sanitizeUserPermissions(user.customPermissions);
-  }
-  return sanitizeUserPermissions(defaultUserPermissions);
+  return sanitizeUserPermissions(defaultMemberPermissions);
 }
 
-export function hasPermission(user, defaultUserPermissions, permission) {
-  if (user.approvalStatus && user.approvalStatus !== 'approved') {
+export function hasPlanPermission(membership, defaultMemberPermissions, permission) {
+  if (!membership || membership.status !== 'approved') {
     return false;
   }
-  if (user.role === 'superadmin' || user.role === 'admin') return true;
-  if (user.workspaceMode === 'own') return true;
+  if (membership.role === 'owner' || membership.role === 'admin') return true;
   if (ADMIN_ONLY_SET.has(permission)) return false;
-  const effective = resolveEffectivePermissions(user, defaultUserPermissions);
+  const effective = resolveMembershipPermissions(membership, defaultMemberPermissions);
   return effective.includes(permission);
 }
 
 export function createBlankPlan({
-  teamName = 'My Plan',
+  id = generatePlanId(),
+  teamName = 'New Plan',
   organization = '',
+  title = '',
   yearLabel = String(new Date().getFullYear()),
   currencyLabel = 'ETB',
+  creatorId = '',
+  inviteCode = generateInviteCode(),
+  defaultMemberPermissions = DEFAULT_USER_PERMISSIONS,
 } = {}) {
-  const safeTeam = String(teamName || 'My Plan').trim().slice(0, 80) || 'My Plan';
+  const safeTeam = String(teamName || 'New Plan').trim().slice(0, 80) || 'New Plan';
   const safeOrg = String(organization || '').trim().slice(0, 120);
   const safeYear = String(yearLabel || new Date().getFullYear()).trim().slice(0, 16);
   const safeCurrency = String(currencyLabel || 'ETB').trim().slice(0, 20) || 'ETB';
+  const safeTitle =
+    String(title || '').trim().slice(0, 200) ||
+    (safeOrg ? `${safeOrg} — ${safeTeam} (${safeYear})` : `${safeTeam} (${safeYear})`);
+  const now = new Date().toISOString();
+
   return {
+    id,
     version: 1,
-    title: safeOrg ? `${safeOrg} — ${safeTeam} (${safeYear})` : `${safeTeam} (${safeYear})`,
+    title: safeTitle,
     organization: safeOrg,
     teamName: safeTeam,
     yearLabel: safeYear,
     sourceFileName: '',
     currencyLabel: safeCurrency,
-    updatedAt: new Date().toISOString(),
+    creatorId: String(creatorId || ''),
+    inviteCode,
+    defaultMemberPermissions: sanitizeUserPermissions(defaultMemberPermissions),
+    createdAt: now,
+    updatedAt: now,
     activities: [],
   };
 }

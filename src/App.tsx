@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   ClipboardList,
   Home,
   Lock,
@@ -13,24 +14,34 @@ import {
 import type {
   ActivitiesViewMode,
   ActivityFilter,
-  ApprovalStatus,
   AuthConfig,
   AuthUser,
+  CreatePlanInput,
+  JoinRequestItem,
   Language,
+  MemberStatus,
   PermissionKey,
   PlanActivity,
   PlanDocument,
+  PlanMember,
   PlanMetaPatch,
+  PlanSummary,
   TabId,
   TelegramWidgetUser,
-  UserRole,
-  WorkspaceMode,
 } from './types';
 import { createBlankPlan } from './data/initialPlan';
 import { STRINGS } from './lib/i18n';
 import { computePlanStats, getUserInitials } from './lib/format';
 import { downloadTemplateXlsx, importActivitiesFromFile } from './lib/excel';
-import { ApiError, api, getStoredSessionToken, setStoredSessionToken } from './lib/api';
+import {
+  ApiError,
+  api,
+  getStoredActivePlanId,
+  getStoredSessionToken,
+  setStoredActivePlanId,
+  setStoredSessionToken,
+  type SessionStatePayload,
+} from './lib/api';
 import {
   applyTelegramThemeParams,
   confirmAction,
@@ -50,10 +61,32 @@ import { ActivitySheet } from './components/ActivitySheet';
 import { AccountSheet } from './components/AccountSheet';
 import { PlanMetaSheet } from './components/PlanMetaSheet';
 import { LoginScreen } from './components/LoginScreen';
-import { PendingScreen } from './components/PendingScreen';
+import { GetStartedScreen } from './components/GetStartedScreen';
+import { PlanSwitcherSheet } from './components/PlanSwitcherSheet';
+import { CreatePlanSheet } from './components/CreatePlanSheet';
 
 const LANG_KEY = 'plan_tracker_lang';
 const THEME_KEY = 'plan_tracker_theme';
+
+function extractInitialInviteCode(): string {
+  try {
+    const startParam = getTelegramWebApp()?.initDataUnsafe?.start_param || '';
+    if (startParam.toLowerCase().startsWith('join_')) {
+      return startParam.slice(5).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    }
+    const q = new URLSearchParams(window.location.search).get('join') || '';
+    if (q) return q.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+function formatInviteCodeDisplay(raw: string): string {
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length === 8) return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  return clean;
+}
 
 export function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
@@ -61,15 +94,32 @@ export function App() {
   const [authLoading, setAuthLoading] = useState(true);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [checkingStatus, setCheckingStatus] = useState(false);
-  const [notifyingAdmin, setNotifyingAdmin] = useState(false);
-  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
+
+  const [plans, setPlans] = useState<PlanSummary[]>([]);
+  const [activePlanId, setActivePlanId] = useState<string | null>(() => getStoredActivePlanId());
+  const [joinRequests, setJoinRequests] = useState<JoinRequestItem[]>([]);
+  const [pendingByPlan, setPendingByPlan] = useState<Record<string, number>>({});
+  const [pendingCreatorsCount, setPendingCreatorsCount] = useState(0);
 
   const [plan, setPlan] = useState<PlanDocument>(() => createBlankPlan());
-  const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
-  const [defaultUserPerms, setDefaultUserPerms] = useState<PermissionKey[]>([]);
-  const [requireApproval, setRequireApproval] = useState(true);
+  const [planMembers, setPlanMembers] = useState<PlanMember[]>([]);
+  const [inviteCode, setInviteCode] = useState('');
+  const [inviteLink, setInviteLink] = useState('');
+  const [defaultMemberPerms, setDefaultMemberPerms] = useState<PermissionKey[]>([]);
+  const [platformCreators, setPlatformCreators] = useState<AuthUser[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
+
+  const [checkingStatus, setCheckingStatus] = useState(false);
+  const [requestingCreator, setRequestingCreator] = useState(false);
+  const [joiningPlan, setJoiningPlan] = useState(false);
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [hubNotice, setHubNotice] = useState<string | null>(null);
+  const [hubError, setHubError] = useState<string | null>(null);
+
+  const [initialInviteCode] = useState<string>(() =>
+    formatInviteCodeDisplay(extractInitialInviteCode())
+  );
+  const autoJoinedRef = useRef(false);
 
   const [tab, setTab] = useState<TabId>('overview');
   const [lang, setLang] = useState<Language>(() => {
@@ -100,6 +150,8 @@ export function App() {
   });
   const [accountOpen, setAccountOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [createPlanOpen, setCreatePlanOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -112,70 +164,172 @@ export function App() {
     toastTimer.current = window.setTimeout(() => setToast(null), 2400);
   }, []);
 
+  const activePlanSummary = useMemo(
+    () => plans.find((p) => p.id === activePlanId) ?? plans[0] ?? null,
+    [plans, activePlanId]
+  );
+
   const permSet = useMemo(
-    () => new Set<PermissionKey>(authUser?.effectivePermissions ?? []),
-    [authUser]
+    () => new Set<PermissionKey>(activePlanSummary?.effectivePermissions ?? []),
+    [activePlanSummary]
   );
 
   const hasPerm = useCallback(
     (perm: PermissionKey) => {
-      if (!authUser || authUser.approvalStatus !== 'approved') return false;
-      if (authUser.role === 'superadmin' || authUser.role === 'admin') return true;
-      if (authUser.workspaceMode === 'own') return true;
+      if (!activePlanSummary) return false;
+      if (activePlanSummary.role === 'owner' || activePlanSummary.role === 'admin') return true;
       return permSet.has(perm);
     },
-    [authUser, permSet]
+    [activePlanSummary, permSet]
   );
 
-  const isAdminOrAbove =
-    authUser?.approvalStatus === 'approved' &&
-    (authUser?.role === 'admin' || authUser?.role === 'superadmin');
+  const isPlanAdminOrOwner =
+    activePlanSummary?.role === 'owner' || activePlanSummary?.role === 'admin';
 
-  const pendingCount = useMemo(
-    () => adminUsers.filter((u) => u.approvalStatus === 'pending').length,
-    [adminUsers]
-  );
+  const totalPendingForActivePlan = useMemo(() => {
+    if (!activePlanSummary) return 0;
+    return (
+      (pendingByPlan[activePlanSummary.id] || 0) +
+      (authUser?.isSuperadmin ? pendingCreatorsCount : 0)
+    );
+  }, [activePlanSummary, pendingByPlan, authUser?.isSuperadmin, pendingCreatorsCount]);
 
-  const loadAuthorizedData = useCallback(async (user: AuthUser) => {
-    if (user.approvalStatus !== 'approved') return;
+  const totalPendingOtherPlans = useMemo(() => {
+    return Object.entries(pendingByPlan).reduce(
+      (sum, [pid, count]) => (pid === activePlanSummary?.id ? sum : sum + count),
+      0
+    );
+  }, [pendingByPlan, activePlanSummary?.id]);
 
-    const userPermSet = new Set(user.effectivePermissions);
-    const canReadPlan =
-      user.role === 'superadmin' ||
-      user.role === 'admin' ||
-      user.workspaceMode === 'own' ||
-      userPermSet.has('view_overview') ||
-      userPermSet.has('view_activities') ||
-      userPermSet.has('view_budget') ||
-      userPermSet.has('share_summary') ||
-      userPermSet.has('export_data');
+  const clearAllSessionState = useCallback(() => {
+    setStoredSessionToken(null);
+    setStoredActivePlanId(null);
+    setAuthUser(null);
+    setPlans([]);
+    setActivePlanId(null);
+    setJoinRequests([]);
+    setPendingByPlan({});
+    setPendingCreatorsCount(0);
+    setPlan(createBlankPlan());
+    setPlanMembers([]);
+    setInviteCode('');
+    setInviteLink('');
+    setDefaultMemberPerms([]);
+    setPlatformCreators([]);
+    setSheetState({ open: false, activity: null });
+    setAccountOpen(false);
+    setMetaOpen(false);
+    setSwitcherOpen(false);
+    setCreatePlanOpen(false);
+    setHubNotice(null);
+    setHubError(null);
+    setTab('overview');
+  }, []);
 
-    if (canReadPlan) {
-      try {
-        const { plan: serverPlan } = await api.getPlan();
-        setPlan(serverPlan);
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 401) {
-          setStoredSessionToken(null);
-          setAuthUser(null);
-        }
-      }
-    }
-
-    if (user.role === 'admin' || user.role === 'superadmin') {
+  const loadPlanAdminData = useCallback(
+    async (planId: string, isSuperadmin: boolean) => {
       setAdminLoading(true);
       try {
-        const res = await api.adminGetUsers();
-        setAdminUsers(res.users);
-        setDefaultUserPerms(res.defaultUserPermissions);
-        setRequireApproval(res.requireApproval);
+        const res = await api.getPlanMembers(planId);
+        setPlanMembers(res.members);
+        setInviteCode(res.inviteCode);
+        setInviteLink(res.inviteLink);
+        setDefaultMemberPerms(res.defaultMemberPermissions);
+        const pendingCount = res.members.filter((m) => m.status === 'pending').length;
+        setPendingByPlan((prev) => ({ ...prev, [planId]: pendingCount }));
+        if (isSuperadmin) {
+          const creatorsRes = await api.superadminListCreators();
+          setPlatformCreators(creatorsRes.users);
+          setPendingCreatorsCount(
+            creatorsRes.users.filter((u) => u.creatorStatus === 'pending').length
+          );
+        }
       } catch {
-        // ignore secondary error
+        // ignore secondary admin load error
       } finally {
         setAdminLoading(false);
       }
-    }
-  }, []);
+    },
+    []
+  );
+
+  const loadActivePlanData = useCallback(
+    async (planSummary: PlanSummary, user: AuthUser) => {
+      setStoredActivePlanId(planSummary.id);
+      setActivePlanId(planSummary.id);
+
+      const pSet = new Set(planSummary.effectivePermissions);
+      const isAdmin = planSummary.role === 'owner' || planSummary.role === 'admin';
+      const canRead =
+        isAdmin ||
+        pSet.has('view_overview') ||
+        pSet.has('view_activities') ||
+        pSet.has('view_budget') ||
+        pSet.has('share_summary') ||
+        pSet.has('export_data');
+
+      if (canRead) {
+        try {
+          const { plan: serverPlan, membership } = await api.getPlan(planSummary.id);
+          setPlan(serverPlan);
+          setPlans((prev) => prev.map((p) => (p.id === membership.id ? membership : p)));
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 401) {
+            clearAllSessionState();
+            return;
+          }
+          if (err instanceof ApiError && err.code === 'PLAN_ACCESS_DENIED') {
+            const refreshed = await api.listPlans().catch(() => null);
+            if (refreshed) {
+              setPlans(refreshed.plans);
+              setJoinRequests(refreshed.joinRequests);
+              setPendingByPlan(refreshed.pendingByPlan);
+              setActivePlanId(refreshed.plans[0]?.id ?? null);
+              setStoredActivePlanId(refreshed.plans[0]?.id ?? null);
+            }
+            return;
+          }
+        }
+      } else {
+        setPlan(createBlankPlan());
+      }
+
+      if (isAdmin) {
+        await loadPlanAdminData(planSummary.id, user.isSuperadmin);
+      } else {
+        setPlanMembers([]);
+        setInviteCode('');
+        setInviteLink('');
+        setDefaultMemberPerms([]);
+      }
+    },
+    [clearAllSessionState, loadPlanAdminData]
+  );
+
+  const applySessionState = useCallback(
+    async (payload: SessionStatePayload, preferredPlanId?: string | null) => {
+      setAuthUser(payload.user);
+      setPlans(payload.plans);
+      setJoinRequests(payload.joinRequests);
+      setPendingByPlan(payload.pendingByPlan);
+      setPendingCreatorsCount(payload.pendingCreatorsCount);
+
+      if (payload.plans.length === 0) {
+        setActivePlanId(null);
+        setStoredActivePlanId(null);
+        setPlan(createBlankPlan());
+        setPlanMembers([]);
+        setInviteCode('');
+        setInviteLink('');
+        return;
+      }
+
+      const stored = preferredPlanId ?? getStoredActivePlanId();
+      const target = payload.plans.find((p) => p.id === stored) ?? payload.plans[0];
+      await loadActivePlanData(target, payload.user);
+    },
+    [loadActivePlanData]
+  );
 
   const bootstrapAuth = useCallback(async () => {
     setAuthLoading(true);
@@ -185,15 +339,11 @@ export function App() {
     try {
       const cfg = await api.getAuthConfig();
       setAuthConfig(cfg);
-      setRequireApproval(cfg.requireApproval);
 
       if (getStoredSessionToken() || document.cookie.includes('ber_session=')) {
         try {
           const me = await api.getMe();
-          setAuthUser(me.user);
-          setDefaultUserPerms(me.defaultUserPermissions);
-          setRequireApproval(me.requireApproval);
-          await loadAuthorizedData(me.user);
+          await applySessionState(me);
           return;
         } catch {
           setStoredSessionToken(null);
@@ -204,10 +354,7 @@ export function App() {
         try {
           const session = await api.loginWithTelegramWebApp(tg.initData);
           setStoredSessionToken(session.token);
-          setAuthUser(session.user);
-          setDefaultUserPerms(session.defaultUserPermissions);
-          setRequireApproval(session.requireApproval);
-          await loadAuthorizedData(session.user);
+          await applySessionState(session);
           return;
         } catch (err) {
           setAuthError(err instanceof Error ? err.message : 'Telegram sign-in failed');
@@ -218,7 +365,7 @@ export function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [loadAuthorizedData, t.auth.serverUnreachable]);
+  }, [applySessionState, t.auth.serverUnreachable]);
 
   useEffect(() => {
     void bootstrapAuth();
@@ -258,19 +405,19 @@ export function App() {
   const handleApiError = useCallback(
     (err: unknown) => {
       if (err instanceof ApiError && err.status === 401) {
-        setStoredSessionToken(null);
-        setAuthUser(null);
-        setSheetState({ open: false, activity: null });
-        setAccountOpen(false);
-        setMetaOpen(false);
+        clearAllSessionState();
         return;
       }
       const message = err instanceof Error ? err.message : 'Error';
       hapticNotify('error');
       showToast(message);
     },
-    [showToast]
+    [clearAllSessionState, showToast]
   );
+
+  const syncPlanActivityCount = useCallback((planId: string, count: number) => {
+    setPlans((prev) => prev.map((p) => (p.id === planId ? { ...p, activityCount: count } : p)));
+  }, []);
 
   const handleWidgetAuth = useCallback(
     async (data: TelegramWidgetUser) => {
@@ -279,10 +426,7 @@ export function App() {
       try {
         const session = await api.loginWithTelegramWidget(data);
         setStoredSessionToken(session.token);
-        setAuthUser(session.user);
-        setDefaultUserPerms(session.defaultUserPermissions);
-        setRequireApproval(session.requireApproval);
-        await loadAuthorizedData(session.user);
+        await applySessionState(session);
         hapticNotify('success');
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Telegram login failed');
@@ -291,20 +435,18 @@ export function App() {
         setSigningIn(false);
       }
     },
-    [loadAuthorizedData]
+    [applySessionState]
   );
 
-  const handleDevLogin = async (role: UserRole | 'pending') => {
+  const handleDevLogin = async (role: 'superadmin' | 'creator' | 'guest') => {
     setSigningIn(true);
     setAuthError(null);
-    setPendingNotice(null);
+    setHubNotice(null);
+    setHubError(null);
     try {
       const session = await api.loginDev(role);
       setStoredSessionToken(session.token);
-      setAuthUser(session.user);
-      setDefaultUserPerms(session.defaultUserPermissions);
-      setRequireApproval(session.requireApproval);
-      await loadAuthorizedData(session.user);
+      await applySessionState(session);
       hapticNotify('success');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Login failed');
@@ -316,16 +458,12 @@ export function App() {
 
   const handleCheckStatus = async () => {
     setCheckingStatus(true);
-    setPendingNotice(null);
+    setHubNotice(null);
+    setHubError(null);
     try {
       const me = await api.getMe();
-      setAuthUser(me.user);
-      setDefaultUserPerms(me.defaultUserPermissions);
-      setRequireApproval(me.requireApproval);
-      if (me.user.approvalStatus === 'approved') {
-        await loadAuthorizedData(me.user);
-        hapticNotify('success');
-      }
+      await applySessionState(me, activePlanId);
+      hapticNotify('success');
     } catch (err) {
       handleApiError(err);
     } finally {
@@ -333,19 +471,106 @@ export function App() {
     }
   };
 
-  const handleNotifyAdmin = async () => {
-    setNotifyingAdmin(true);
-    setPendingNotice(null);
+  const handleRequestCreator = async () => {
+    setRequestingCreator(true);
+    setHubNotice(null);
+    setHubError(null);
     try {
-      const res = await api.requestAccess();
+      const res = await api.requestCreatorAccess();
       setAuthUser(res.user);
-      setPendingNotice(res.notified ? t.auth.requestSent : t.auth.requestCooldown);
+      const msg = res.notified ? t.auth.requestSent : t.auth.requestCooldown;
+      setHubNotice(msg);
+      showToast(msg);
       hapticNotify('success');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error';
+      setHubError(msg);
+      handleApiError(err);
+    } finally {
+      setRequestingCreator(false);
+    }
+  };
+
+  const handleJoinByCode = useCallback(
+    async (code: string): Promise<boolean> => {
+      setJoiningPlan(true);
+      setHubNotice(null);
+      setHubError(null);
+      try {
+        const res = await api.joinPlanByInviteCode(code);
+        setPlans(res.plans);
+        setJoinRequests(res.joinRequests);
+        setPendingByPlan(res.pendingByPlan);
+        if (res.status === 'approved') {
+          const msg = t.hub.joinApproved(res.teamName);
+          showToast(msg);
+          const target = res.plans.find((p) => p.id === res.planId);
+          if (target && authUser) {
+            setSwitcherOpen(false);
+            await loadActivePlanData(target, authUser);
+          }
+        } else {
+          const msg = t.hub.joinSuccess(res.teamName);
+          setHubNotice(msg);
+          showToast(msg);
+        }
+        hapticNotify('success');
+        return true;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Invalid invite code';
+        setHubError(msg);
+        hapticNotify('error');
+        showToast(msg);
+        return false;
+      } finally {
+        setJoiningPlan(false);
+      }
+    },
+    [authUser, loadActivePlanData, showToast, t.hub]
+  );
+
+  // Auto-submit Telegram start_param invite link once after sign-in if present and user has 0 plans
+  useEffect(() => {
+    if (!authUser || autoJoinedRef.current) return;
+    if (initialInviteCode && initialInviteCode.replace(/[^A-Z0-9]/g, '').length === 8) {
+      autoJoinedRef.current = true;
+      if (plans.length === 0) {
+        void handleJoinByCode(initialInviteCode);
+      }
+    }
+  }, [authUser, initialInviteCode, plans.length, handleJoinByCode]);
+
+  const handleCreatePlan = async (input: CreatePlanInput) => {
+    if (!authUser) return;
+    setCreatingPlan(true);
+    try {
+      const res = await api.createPlan(input);
+      setPlans((prev) => [res.planSummary, ...prev]);
+      setPlan(res.plan);
+      setActivePlanId(res.planSummary.id);
+      setStoredActivePlanId(res.planSummary.id);
+      setCreatePlanOpen(false);
+      setSwitcherOpen(false);
+      setTab('overview');
+      await loadPlanAdminData(res.planSummary.id, authUser.isSuperadmin);
+      hapticNotify('success');
+      showToast(t.toast.added);
     } catch (err) {
       handleApiError(err);
     } finally {
-      setNotifyingAdmin(false);
+      setCreatingPlan(false);
     }
+  };
+
+  const handleSelectPlan = async (planId: string) => {
+    if (!authUser) return;
+    const target = plans.find((p) => p.id === planId);
+    if (!target) return;
+    setSwitcherOpen(false);
+    setSearchQuery('');
+    setFilter('all');
+    hapticSelection();
+    await loadActivePlanData(target, authUser);
   };
 
   const handleLogout = async () => {
@@ -354,14 +579,7 @@ export function App() {
     } catch {
       // ignore network failure during logout
     }
-    setStoredSessionToken(null);
-    setAuthUser(null);
-    setAdminUsers([]);
-    setAccountOpen(false);
-    setMetaOpen(false);
-    setSheetState({ open: false, activity: null });
-    setPendingNotice(null);
-    setTab('overview');
+    clearAllSessionState();
   };
 
   const navItems = useMemo(() => {
@@ -394,24 +612,24 @@ export function App() {
     ) {
       items.push({ id: 'share', label: t.tabs.share, icon: <Share2 size={20} aria-hidden="true" /> });
     }
-    if (isAdminOrAbove) {
+    if (isPlanAdminOrOwner) {
       items.push({
         id: 'admin',
         label: t.tabs.admin,
         icon: <ShieldCheck size={20} aria-hidden="true" />,
-        badge: pendingCount > 0 ? pendingCount : undefined,
+        badge: totalPendingForActivePlan > 0 ? totalPendingForActivePlan : undefined,
       });
     }
     return items;
-  }, [plan.activities, hasPerm, isAdminOrAbove, pendingCount, t.tabs]);
+  }, [plan.activities, hasPerm, isPlanAdminOrOwner, totalPendingForActivePlan, t.tabs]);
 
   useEffect(() => {
-    if (!authUser || authUser.approvalStatus !== 'approved') return;
+    if (!authUser || !activePlanSummary) return;
     if (navItems.length === 0) return;
     if (!navItems.some((item) => item.id === tab)) {
       setTab(navItems[0].id);
     }
-  }, [authUser, navItems, tab]);
+  }, [authUser, activePlanSummary, navItems, tab]);
 
   const stats = useMemo(() => computePlanStats(plan.activities), [plan.activities]);
   const nextOrder = useMemo(
@@ -423,17 +641,8 @@ export function App() {
     if (!navItems.some((item) => item.id === next)) return;
     hapticSelection();
     setTab(next);
-    if (next === 'admin' && isAdminOrAbove) {
-      setAdminLoading(true);
-      api
-        .adminGetUsers()
-        .then((res) => {
-          setAdminUsers(res.users);
-          setDefaultUserPerms(res.defaultUserPermissions);
-          setRequireApproval(res.requireApproval);
-        })
-        .catch(handleApiError)
-        .finally(() => setAdminLoading(false));
+    if (next === 'admin' && isPlanAdminOrOwner && activePlanSummary && authUser) {
+      void loadPlanAdminData(activePlanSummary.id, authUser.isSuperadmin);
     }
     if (next === 'budget' && scrollToTbd) {
       window.setTimeout(() => {
@@ -445,15 +654,17 @@ export function App() {
   };
 
   const handleSaveActivity = async (saved: PlanActivity) => {
+    if (!activePlanSummary) return;
     const isExisting = plan.activities.some((a) => a.id === saved.id);
     try {
       if (isExisting) {
-        const res = await api.updateActivity(saved.id, saved);
+        const res = await api.updateActivity(activePlanSummary.id, saved.id, saved);
         setPlan(res.plan);
       } else {
         const { id: _id, order: _order, ...payload } = saved;
-        const res = await api.createActivity(payload);
+        const res = await api.createActivity(activePlanSummary.id, payload);
         setPlan(res.plan);
+        syncPlanActivityCount(activePlanSummary.id, res.plan.activities.length);
       }
       setSheetState({ open: false, activity: null });
       hapticNotify('success');
@@ -464,9 +675,24 @@ export function App() {
   };
 
   const handleSavePlanMeta = async (patch: PlanMetaPatch) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.updatePlanMeta(patch);
+      const res = await api.updatePlanMeta(activePlanSummary.id, patch);
       setPlan(res.plan);
+      setPlans((prev) =>
+        prev.map((p) =>
+          p.id === activePlanSummary.id
+            ? {
+                ...p,
+                teamName: res.plan.teamName,
+                organization: res.plan.organization,
+                title: res.plan.title,
+                yearLabel: res.plan.yearLabel,
+                currencyLabel: res.plan.currencyLabel,
+              }
+            : p
+        )
+      );
       setMetaOpen(false);
       hapticNotify('success');
       showToast(t.toast.saved);
@@ -476,14 +702,16 @@ export function App() {
   };
 
   const handleDeleteActivity = async (id: string) => {
+    if (!activePlanSummary) return;
     const target = plan.activities.find((a) => a.id === id);
     if (!target) return;
     const confirmed = await confirmAction(t.confirmDelete(target.title));
     if (!confirmed) return;
 
     try {
-      const res = await api.deleteActivity(id);
+      const res = await api.deleteActivity(activePlanSummary.id, id);
       setPlan(res.plan);
+      syncPlanActivityCount(activePlanSummary.id, res.plan.activities.length);
       setSheetState({ open: false, activity: null });
       hapticNotify('warning');
       showToast(t.toast.deleted);
@@ -493,9 +721,10 @@ export function App() {
   };
 
   const handleAdjustCompleted = async (id: string, delta: number) => {
+    if (!activePlanSummary) return;
     hapticImpact('light');
     try {
-      const res = await api.adjustProgress(id, delta);
+      const res = await api.adjustProgress(activePlanSummary.id, id, delta);
       setPlan(res.plan);
     } catch (err) {
       handleApiError(err);
@@ -503,8 +732,9 @@ export function App() {
   };
 
   const handleQuickSetCost = async (id: string, cost: number | null) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.setActivityCost(id, cost);
+      const res = await api.setActivityCost(activePlanSummary.id, id, cost);
       setPlan(res.plan);
       hapticNotify('success');
       showToast(t.toast.saved);
@@ -514,9 +744,11 @@ export function App() {
   };
 
   const handleImportPlan = async (title: string | undefined, activities: PlanActivity[]) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.importPlan(title, activities);
+      const res = await api.importPlan(activePlanSummary.id, title, activities);
       setPlan(res.plan);
+      syncPlanActivityCount(activePlanSummary.id, res.plan.activities.length);
       hapticNotify('success');
       showToast(t.shareTab.importSuccess(activities.length));
       if (hasPerm('view_activities')) setTab('activities');
@@ -546,11 +778,13 @@ export function App() {
   };
 
   const handleResetPlan = async () => {
+    if (!activePlanSummary) return;
     const confirmed = await confirmAction(t.shareTab.confirmReset);
     if (!confirmed) return;
     try {
-      const res = await api.resetPlan();
+      const res = await api.resetPlan(activePlanSummary.id);
       setPlan(res.plan);
+      syncPlanActivityCount(activePlanSummary.id, 0);
       setSearchQuery('');
       setFilter('all');
       hapticNotify('warning');
@@ -583,24 +817,28 @@ export function App() {
     }
   };
 
-  const handleToggleRequireApproval = async (next: boolean) => {
+  const handleRotateInvite = async () => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.adminSetSettings({ requireApproval: next });
-      setRequireApproval(res.requireApproval);
+      const res = await api.rotateInviteCode(activePlanSummary.id);
+      setInviteCode(res.inviteCode);
+      setInviteLink(res.inviteLink);
+      setPlans((prev) =>
+        prev.map((p) => (p.id === activePlanSummary.id ? { ...p, inviteCode: res.inviteCode } : p))
+      );
       hapticNotify('success');
-      showToast(t.adminTab.saved);
+      showToast(t.adminTab.inviteRotated);
     } catch (err) {
       handleApiError(err);
     }
   };
 
   const handleUpdateDefaultPermissions = async (permissions: PermissionKey[]) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.adminSetDefaultPermissions(permissions);
-      setDefaultUserPerms(res.defaultUserPermissions);
-      setAdminUsers(res.users);
-      const updatedMe = res.users.find((u) => u.telegramId === authUser?.telegramId);
-      if (updatedMe) setAuthUser(updatedMe);
+      const res = await api.setPlanDefaultPermissions(activePlanSummary.id, permissions);
+      setDefaultMemberPerms(res.defaultMemberPermissions);
+      setPlanMembers(res.members);
       hapticNotify('success');
       showToast(t.adminTab.saved);
     } catch (err) {
@@ -608,13 +846,11 @@ export function App() {
     }
   };
 
-  const handleUpdateUserRole = async (telegramId: string, role: UserRole) => {
+  const handleUpdateMemberRole = async (telegramId: string, role: 'member' | 'admin') => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.adminSetUserRole(telegramId, role);
-      setAdminUsers((prev) => prev.map((u) => (u.telegramId === telegramId ? res.user : u)));
-      if (authUser?.telegramId === telegramId) {
-        setAuthUser(res.user);
-      }
+      const res = await api.setPlanMemberRole(activePlanSummary.id, telegramId, role);
+      setPlanMembers((prev) => prev.map((m) => (m.telegramId === telegramId ? res.member : m)));
       hapticNotify('success');
       showToast(t.adminTab.saved);
     } catch (err) {
@@ -622,14 +858,16 @@ export function App() {
     }
   };
 
-  const handleUpdateUserApproval = async (
-    telegramId: string,
-    status: ApprovalStatus,
-    workspaceMode?: WorkspaceMode
-  ) => {
+  const handleUpdateMemberStatus = async (telegramId: string, status: MemberStatus) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.adminSetUserApproval(telegramId, status, workspaceMode);
-      setAdminUsers((prev) => prev.map((u) => (u.telegramId === telegramId ? res.user : u)));
+      const res = await api.setPlanMemberStatus(activePlanSummary.id, telegramId, status);
+      setPlanMembers((prev) => {
+        const next = prev.map((m) => (m.telegramId === telegramId ? res.member : m));
+        const pendingCount = next.filter((m) => m.status === 'pending').length;
+        setPendingByPlan((old) => ({ ...old, [activePlanSummary.id]: pendingCount }));
+        return next;
+      });
       hapticNotify('success');
       showToast(t.adminTab.saved);
     } catch (err) {
@@ -637,13 +875,35 @@ export function App() {
     }
   };
 
-  const handleUpdateUserPermissions = async (
+  const handleUpdateMemberPermissions = async (
     telegramId: string,
     permissions: PermissionKey[] | null
   ) => {
+    if (!activePlanSummary) return;
     try {
-      const res = await api.adminSetUserPermissions(telegramId, permissions);
-      setAdminUsers((prev) => prev.map((u) => (u.telegramId === telegramId ? res.user : u)));
+      const res = await api.setPlanMemberPermissions(
+        activePlanSummary.id,
+        telegramId,
+        permissions
+      );
+      setPlanMembers((prev) => prev.map((m) => (m.telegramId === telegramId ? res.member : m)));
+      hapticNotify('success');
+      showToast(t.adminTab.saved);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleSetCreatorStatus = async (telegramId: string, status: 'approved' | 'revoked') => {
+    try {
+      const res = await api.superadminSetCreatorStatus(telegramId, status);
+      setPlatformCreators((prev) => {
+        const next = prev.map((u) =>
+          u.telegramId === telegramId ? { ...res.user, ownedPlansCount: u.ownedPlansCount } : u
+        );
+        setPendingCreatorsCount(next.filter((u) => u.creatorStatus === 'pending').length);
+        return next;
+      });
       if (authUser?.telegramId === telegramId) {
         setAuthUser(res.user);
       }
@@ -679,37 +939,62 @@ export function App() {
     );
   }
 
-  if (authUser.approvalStatus !== 'approved') {
+  if (!activePlanSummary) {
     return (
-      <PendingScreen
-        user={authUser}
-        lang={lang}
-        theme={theme}
-        t={t}
-        checking={checkingStatus}
-        notifying={notifyingAdmin}
-        notice={pendingNotice}
-        onLanguageChange={(next) => {
-          hapticSelection();
-          setLang(next);
-        }}
-        onToggleTheme={() => {
-          hapticSelection();
-          setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-        }}
-        onCheckStatus={() => void handleCheckStatus()}
-        onNotifyAdmin={() => void handleNotifyAdmin()}
-        onLogout={() => void handleLogout()}
-      />
+      <>
+        <GetStartedScreen
+          user={authUser}
+          joinRequests={joinRequests}
+          initialInviteCode={initialInviteCode}
+          lang={lang}
+          theme={theme}
+          t={t}
+          checking={checkingStatus}
+          requestingCreator={requestingCreator}
+          joining={joiningPlan}
+          notice={hubNotice}
+          error={hubError}
+          onLanguageChange={(next) => {
+            hapticSelection();
+            setLang(next);
+          }}
+          onToggleTheme={() => {
+            hapticSelection();
+            setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+          }}
+          onJoinByCode={handleJoinByCode}
+          onRequestCreator={handleRequestCreator}
+          onOpenCreatePlan={() => setCreatePlanOpen(true)}
+          onCheckStatus={() => void handleCheckStatus()}
+          onLogout={() => void handleLogout()}
+        />
+        {createPlanOpen && (
+          <CreatePlanSheet
+            t={t}
+            submitting={creatingPlan}
+            onCreate={handleCreatePlan}
+            onClose={() => setCreatePlanOpen(false)}
+          />
+        )}
+      </>
     );
   }
 
   const userInitials = getUserInitials(authUser.firstName, authUser.lastName);
+  const hasOverlay = sheetState.open || accountOpen || metaOpen || switcherOpen || createPlanOpen;
 
   return (
     <div className="app-shell">
       <header className="app-header">
-        <div className="header-brand">
+        <button
+          type="button"
+          className="header-brand header-switcher-btn"
+          aria-label={t.hub.switchPlanTitle}
+          onClick={() => {
+            hapticSelection();
+            setSwitcherOpen(true);
+          }}
+        >
           <div className="brand-mark" aria-hidden="true">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none">
               <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="2.1" />
@@ -717,12 +1002,16 @@ export function App() {
             </svg>
           </div>
           <div className="header-text">
-            <div className="header-title">{plan.teamName}</div>
+            <div className="header-title header-title-row">
+              <span className="header-title-text">{plan.teamName}</span>
+              <ChevronDown size={13} className="header-chevron" aria-hidden="true" />
+              {totalPendingOtherPlans > 0 && <span className="header-dot" aria-hidden="true" />}
+            </div>
             <div className="header-sub">
               {t.appSubtitle} · {plan.yearLabel}
             </div>
           </div>
-        </div>
+        </button>
 
         <div className="header-actions">
           <div className="lang-toggle" role="group" aria-label={t.shareTab.languageLabel}>
@@ -762,7 +1051,7 @@ export function App() {
           </button>
           <button
             type="button"
-            className={`avatar-btn role-ring-${authUser.role}`}
+            className={`avatar-btn role-ring-${activePlanSummary.role}`}
             aria-label={`${t.auth.accountTitle} / ${t.auth.signOut}`}
             title={`${t.auth.accountTitle} / ${t.auth.signOut}`}
             onClick={() => {
@@ -794,7 +1083,7 @@ export function App() {
         onChange={(e) => void handleImportFileChange(e)}
       />
 
-      <main className={`app-main ${sheetState.open || accountOpen || metaOpen ? 'has-sheet' : ''}`}>
+      <main className={`app-main ${hasOverlay ? 'has-sheet' : ''}`}>
         {navItems.length === 0 ? (
           <section className="card empty-state">
             <div className="empty-icon">
@@ -802,7 +1091,7 @@ export function App() {
             </div>
             <h2 className="empty-title">{t.auth.noFeaturesAssigned}</h2>
             <p className="empty-desc">{t.auth.noFeaturesDesc}</p>
-            <button type="button" className="secondary-btn" onClick={handleLogout}>
+            <button type="button" className="secondary-btn compact-btn" onClick={handleLogout}>
               {t.auth.signOut}
             </button>
           </section>
@@ -889,19 +1178,24 @@ export function App() {
                 />
               )}
 
-            {tab === 'admin' && isAdminOrAbove && (
+            {tab === 'admin' && isPlanAdminOrOwner && (
               <AdminTab
                 currentUser={authUser}
-                users={adminUsers}
-                defaultUserPermissions={defaultUserPerms}
-                requireApproval={requireApproval}
+                activePlanRole={activePlanSummary.role}
+                inviteCode={inviteCode}
+                inviteLink={inviteLink}
+                members={planMembers}
+                defaultMemberPermissions={defaultMemberPerms}
+                platformCreators={platformCreators}
                 t={t}
                 loading={adminLoading}
-                onToggleRequireApproval={handleToggleRequireApproval}
+                onRotateInvite={handleRotateInvite}
                 onUpdateDefaultPermissions={handleUpdateDefaultPermissions}
-                onUpdateUserRole={handleUpdateUserRole}
-                onUpdateUserApproval={handleUpdateUserApproval}
-                onUpdateUserPermissions={handleUpdateUserPermissions}
+                onUpdateMemberRole={handleUpdateMemberRole}
+                onUpdateMemberStatus={handleUpdateMemberStatus}
+                onUpdateMemberPermissions={handleUpdateMemberPermissions}
+                onSetCreatorStatus={handleSetCreatorStatus}
+                onToast={showToast}
               />
             )}
           </>
@@ -957,9 +1251,40 @@ export function App() {
       {accountOpen && (
         <AccountSheet
           user={authUser}
+          activePlan={activePlanSummary}
           t={t}
           onLogout={() => void handleLogout()}
           onClose={() => setAccountOpen(false)}
+        />
+      )}
+
+      {switcherOpen && (
+        <PlanSwitcherSheet
+          user={authUser}
+          plans={plans}
+          activePlanId={activePlanSummary.id}
+          joinRequests={joinRequests}
+          pendingByPlan={pendingByPlan}
+          t={t}
+          joining={joiningPlan}
+          requestingCreator={requestingCreator}
+          onSelectPlan={(pid) => void handleSelectPlan(pid)}
+          onJoinByCode={handleJoinByCode}
+          onRequestCreator={handleRequestCreator}
+          onOpenCreatePlan={() => {
+            setSwitcherOpen(false);
+            setCreatePlanOpen(true);
+          }}
+          onClose={() => setSwitcherOpen(false)}
+        />
+      )}
+
+      {createPlanOpen && (
+        <CreatePlanSheet
+          t={t}
+          submitting={creatingPlan}
+          onCreate={handleCreatePlan}
+          onClose={() => setCreatePlanOpen(false)}
         />
       )}
     </div>

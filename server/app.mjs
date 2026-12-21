@@ -9,19 +9,25 @@ import { createBotService } from './bot.mjs';
 import {
   ADMIN_ONLY_PERMISSIONS,
   ALL_PERMISSIONS,
-  ROLE_RANK,
+  PLAN_ROLE_RANK,
   USER_CONFIGURABLE_PERMISSIONS,
   createBlankPlan,
-  hasPermission,
-  isValidApprovalStatus,
-  isValidRole,
-  isValidWorkspaceMode,
-  isWorkspaceAdmin,
+  generateInviteCode,
+  hasPlanPermission,
+  isPlanAdmin,
+  isPlanOwner,
+  isValidCreatorStatus,
+  isValidMemberStatus,
+  isValidPlanRole,
+  normalizeInviteCode,
   sanitizeUserPermissions,
 } from './permissions.mjs';
 import {
+  countPendingForUserPlans,
   createStore,
-  ensureWorkspaceForUser,
+  formatPlanForMember,
+  formatPlanMember,
+  formatPlanSummary,
   formatPublicUser,
 } from './store.mjs';
 
@@ -94,6 +100,19 @@ function extractSessionToken(req) {
   return cookies[SESSION_COOKIE] || null;
 }
 
+function extractRequestedPlanId(req) {
+  const header = req.headers['x-plan-id'];
+  if (typeof header === 'string' && header.trim()) return header.trim();
+  try {
+    const urlObj = new URL(req.url || '/', 'http://localhost');
+    const q = urlObj.searchParams.get('planId');
+    if (q && q.trim()) return q.trim();
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 function buildCookieHeader(req, token, maxAgeSeconds) {
   const isHttps =
     req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket?.encrypted);
@@ -109,7 +128,6 @@ function buildCookieHeader(req, token, maxAgeSeconds) {
 }
 
 function readJsonBody(req) {
-  // Vercel Node runtime may pre-parse JSON into req.body
   if (req.body !== undefined) {
     if (typeof req.body === 'string') {
       if (!req.body) return Promise.resolve({});
@@ -232,109 +250,163 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     await store.save(db);
   }
 
-  function upsertTelegramUser(db, profile, forcedRole = null, isDevAccount = false, forcedApproval = null) {
+  function upsertTelegramUser(db, profile, opts = {}) {
     const now = new Date().toISOString();
     let user = db.users.find((u) => u.telegramId === profile.telegramId);
     const isEnvSuperadmin = superadminIds.has(profile.telegramId);
+    const isDevAccount = Boolean(opts.isDevAccount);
 
     if (!user) {
-      const hasSuperadmin = db.users.some(
-        (u) => u.role === 'superadmin' && !u.isDevAccount
+      const hasRealSuperadmin = db.users.some((u) => u.isSuperadmin && !u.isDevAccount);
+      const isSuperadmin = Boolean(
+        opts.isSuperadmin ||
+          isEnvSuperadmin ||
+          (!hasRealSuperadmin && superadminIds.size === 0 && !isDevAccount)
       );
-      let initialRole = 'user';
-      if (isEnvSuperadmin || (!hasSuperadmin && superadminIds.size === 0 && !isDevAccount)) {
-        initialRole = 'superadmin';
-      } else if (forcedRole && isValidRole(forcedRole)) {
-        initialRole = forcedRole;
-      }
-
-      let approvalStatus = db.settings.requireApproval ? 'pending' : 'approved';
-      if (initialRole === 'superadmin' || initialRole === 'admin') {
-        approvalStatus = 'approved';
-      }
-      if (forcedApproval && isValidApprovalStatus(forcedApproval)) {
-        approvalStatus = forcedApproval;
-      }
-
-      const workspaceMode =
-        initialRole === 'superadmin' || initialRole === 'admin'
-          ? 'shared'
-          : isDevAccount && approvalStatus === 'approved'
-            ? 'shared'
-            : 'own';
+      const creatorStatus = isSuperadmin
+        ? 'approved'
+        : isValidCreatorStatus(opts.creatorStatus)
+          ? opts.creatorStatus
+          : 'none';
 
       user = {
-        telegramId: profile.telegramId,
-        firstName: profile.firstName,
-        lastName: profile.lastName || '',
-        username: profile.username || '',
-        photoUrl: profile.photoUrl || '',
-        role: initialRole,
-        approvalStatus,
-        workspaceMode,
-        customPermissions: null,
-        isDevAccount: Boolean(isDevAccount),
+        telegramId: String(profile.telegramId),
+        firstName: String(profile.firstName || 'User'),
+        lastName: String(profile.lastName || ''),
+        username: String(profile.username || ''),
+        photoUrl: String(profile.photoUrl || ''),
+        isSuperadmin,
+        creatorStatus,
+        creatorRequestedAt: creatorStatus === 'pending' ? now : null,
+        creatorApprovedAt: creatorStatus === 'approved' ? now : null,
+        creatorApprovedBy: creatorStatus === 'approved' ? 'system' : null,
+        lastCreatorNotifiedAt: 0,
+        isDevAccount,
         createdAt: now,
         lastLoginAt: now,
-        requestedAt: now,
-        approvedAt: approvalStatus === 'approved' ? now : null,
-        approvedBy: approvalStatus === 'approved' ? 'system' : null,
-        lastNotifiedAt: 0,
       };
       db.users.push(user);
     } else {
-      user.firstName = profile.firstName;
-      user.lastName = profile.lastName || '';
-      user.username = profile.username || '';
-      user.photoUrl = profile.photoUrl || user.photoUrl || '';
+      user.firstName = String(profile.firstName || user.firstName);
+      user.lastName = String(profile.lastName || '');
+      user.username = String(profile.username || '');
+      user.photoUrl = String(profile.photoUrl || user.photoUrl || '');
       user.lastLoginAt = now;
       if (isEnvSuperadmin) {
-        user.role = 'superadmin';
-        user.approvalStatus = 'approved';
-        user.workspaceMode = 'shared';
+        user.isSuperadmin = true;
+        user.creatorStatus = 'approved';
       } else if (isDevAccount) {
-        if (forcedRole && isValidRole(forcedRole)) user.role = forcedRole;
-        if (forcedApproval && isValidApprovalStatus(forcedApproval)) {
-          user.approvalStatus = forcedApproval;
-        }
+        if (typeof opts.isSuperadmin === 'boolean') user.isSuperadmin = opts.isSuperadmin;
+        if (isValidCreatorStatus(opts.creatorStatus)) user.creatorStatus = opts.creatorStatus;
       }
     }
 
     return user;
   }
 
-  async function setUserApproval(db, targetId, status, workspaceMode, actorId) {
+  async function setCreatorStatus(db, targetId, nextStatus, actorId) {
     const target = db.users.find((u) => u.telegramId === targetId);
     if (!target) return null;
-    if (!isValidApprovalStatus(status)) return null;
+    if (!isValidCreatorStatus(nextStatus)) return null;
+    if (target.isSuperadmin && nextStatus !== 'approved') return target;
 
-    if (superadminIds.has(target.telegramId) && status !== 'approved') {
-      return target;
-    }
-
-    target.approvalStatus = status;
-    if (status === 'approved') {
-      target.approvedAt = new Date().toISOString();
-      target.approvedBy = actorId || 'admin';
-      if (target.role === 'user' && workspaceMode && isValidWorkspaceMode(workspaceMode)) {
-        target.workspaceMode = workspaceMode;
-      }
-      ensureWorkspaceForUser(db, target);
-    } else if (status === 'blocked') {
-      db.sessions = db.sessions.filter((s) => s.userId !== target.telegramId);
+    const now = new Date().toISOString();
+    target.creatorStatus = nextStatus;
+    if (nextStatus === 'approved') {
+      target.creatorApprovedAt = now;
+      target.creatorApprovedBy = actorId || 'superadmin';
+    } else if (nextStatus === 'pending') {
+      target.creatorRequestedAt = target.creatorRequestedAt || now;
     }
 
     await persist(db);
     return target;
   }
 
+  function findPlanByInviteCode(db, rawCode) {
+    const code = normalizeInviteCode(rawCode);
+    if (!code || code.length < 8) return null;
+    return Object.values(db.plans).find((p) => normalizeInviteCode(p.inviteCode) === code) || null;
+  }
+
+  async function requestJoinByInviteCode(db, user, rawCode) {
+    const plan = findPlanByInviteCode(db, rawCode);
+    if (!plan) {
+      return { error: 'Invalid invite code. Check the code and try again.' };
+    }
+
+    let membership = db.memberships.find((m) => m.planId === plan.id && m.userId === user.telegramId);
+    if (membership) {
+      return { plan, membership, existing: true };
+    }
+
+    membership = {
+      planId: plan.id,
+      userId: user.telegramId,
+      role: 'member',
+      status: 'pending',
+      customPermissions: null,
+      requestedAt: new Date().toISOString(),
+      approvedAt: null,
+      approvedBy: null,
+      lastNotifiedAt: 0,
+    };
+    db.memberships.push(membership);
+    await persist(db);
+    return { plan, membership, existing: false };
+  }
+
+  async function setPlanMemberStatus(db, planId, targetUserId, nextStatus, actorId) {
+    if (!isValidMemberStatus(nextStatus)) return null;
+    const membership = db.memberships.find((m) => m.planId === planId && m.userId === targetUserId);
+    if (!membership) return null;
+    if (membership.role === 'owner' && nextStatus !== 'approved') {
+      return null; // Cannot block/reject the plan creator
+    }
+
+    membership.status = nextStatus;
+    if (nextStatus === 'approved') {
+      membership.approvedAt = new Date().toISOString();
+      membership.approvedBy = actorId || 'admin';
+    }
+    await persist(db);
+    return membership;
+  }
+
+  function listUserPlansPayload(db, userId) {
+    const memberships = db.memberships.filter((m) => m.userId === userId);
+    const approved = [];
+    const requests = [];
+    for (const m of memberships) {
+      const plan = db.plans[m.planId];
+      if (!plan) continue;
+      if (m.status === 'approved') {
+        approved.push(formatPlanSummary(plan, m));
+      } else {
+        requests.push({
+          planId: plan.id,
+          teamName: plan.teamName,
+          organization: plan.organization,
+          yearLabel: plan.yearLabel,
+          status: m.status,
+          requestedAt: m.requestedAt,
+        });
+      }
+    }
+    const pendingByPlan = countPendingForUserPlans(db, userId);
+    return { plans: approved, joinRequests: requests, pendingByPlan };
+  }
+
   const botService = createBotService({
     botToken,
+    botUsername,
     webAppUrl,
     superadminIds,
     getDb: () => store.load(),
     upsertTelegramUser,
-    setUserApproval,
+    setCreatorStatus,
+    requestJoinByInviteCode,
+    setPlanMemberStatus,
     persist,
     fetchImpl,
   });
@@ -364,48 +436,70 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     return ctx;
   }
 
-  async function requireApprovedAuth(req, res, db) {
+  async function requireSuperadmin(req, res, db) {
     const ctx = await requireAuth(req, res, db);
     if (!ctx) return null;
-    if (ctx.user.approvalStatus !== 'approved') {
-      sendJson(res, 403, {
-        error:
-          ctx.user.approvalStatus === 'blocked'
-            ? 'Your account has been blocked by an administrator'
-            : 'Your account is waiting for admin approval',
-        code: 'APPROVAL_REQUIRED',
-        approvalStatus: ctx.user.approvalStatus,
-      });
+    if (!ctx.user.isSuperadmin) {
+      sendJson(res, 403, { error: 'App owner (superadmin) access required' });
       return null;
     }
     return ctx;
   }
 
-  async function requirePermission(req, res, db, permission) {
-    const ctx = await requireApprovedAuth(req, res, db);
+  async function requirePlanMembership(req, res, db, explicitPlanId = '') {
+    const ctx = await requireAuth(req, res, db);
     if (!ctx) return null;
-    if (!hasPermission(ctx.user, db.settings.defaultUserPermissions, permission)) {
+    const planId = explicitPlanId || extractRequestedPlanId(req);
+    if (!planId) {
+      sendJson(res, 400, { error: 'Missing planId (X-Plan-Id header)' });
+      return null;
+    }
+    const plan = db.plans[planId];
+    if (!plan) {
+      sendJson(res, 404, { error: 'Plan not found' });
+      return null;
+    }
+    const membership = db.memberships.find(
+      (m) => m.planId === planId && m.userId === ctx.user.telegramId
+    );
+    if (!membership || membership.status !== 'approved') {
+      sendJson(res, 403, {
+        error:
+          membership?.status === 'pending'
+            ? 'Your join request is still waiting for plan creator approval'
+            : 'You do not have access to this plan',
+        code: 'PLAN_ACCESS_DENIED',
+      });
+      return null;
+    }
+    return { ...ctx, plan, membership };
+  }
+
+  async function requirePlanPermission(req, res, db, permission) {
+    const ctx = await requirePlanMembership(req, res, db);
+    if (!ctx) return null;
+    if (!hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, permission)) {
       sendJson(res, 403, { error: `Permission required: ${permission}` });
       return null;
     }
     return ctx;
   }
 
-  async function requireWorkspaceAdmin(req, res, db) {
-    const ctx = await requireApprovedAuth(req, res, db);
+  async function requirePlanAdmin(req, res, db, explicitPlanId = '') {
+    const ctx = await requirePlanMembership(req, res, db, explicitPlanId);
     if (!ctx) return null;
-    if (!isWorkspaceAdmin(ctx.user)) {
-      sendJson(res, 403, { error: 'Only an admin or superadmin can perform this action' });
+    if (!isPlanAdmin(ctx.membership)) {
+      sendJson(res, 403, { error: 'Only this plan’s creator or admins can perform this action' });
       return null;
     }
     return ctx;
   }
 
-  async function requireRole(req, res, db, minRole) {
-    const ctx = await requireApprovedAuth(req, res, db);
+  async function requirePlanOwner(req, res, db, explicitPlanId = '') {
+    const ctx = await requirePlanMembership(req, res, db, explicitPlanId);
     if (!ctx) return null;
-    if ((ROLE_RANK[ctx.user.role] || 0) < (ROLE_RANK[minRole] || 99)) {
-      sendJson(res, 403, { error: `Role required: ${minRole}` });
+    if (!isPlanOwner(ctx.membership)) {
+      sendJson(res, 403, { error: 'Only this plan’s creator can perform this action' });
       return null;
     }
     return ctx;
@@ -422,14 +516,18 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     });
     await persist(db);
 
+    const pendingCreatorsCount = user.isSuperadmin
+      ? db.users.filter((u) => u.creatorStatus === 'pending').length
+      : 0;
+
     sendJson(
       res,
       200,
       {
         token,
-        user: formatPublicUser(user, db.settings.defaultUserPermissions),
-        defaultUserPermissions: db.settings.defaultUserPermissions,
-        requireApproval: db.settings.requireApproval,
+        user: formatPublicUser(user),
+        ...listUserPlansPayload(db, user.telegramId),
+        pendingCreatorsCount,
       },
       {
         'Set-Cookie': buildCookieHeader(req, token, Math.floor(SESSION_TTL_MS / 1000)),
@@ -438,7 +536,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   }
 
   async function handleApi(req, res, pathname, method) {
-    // Public health check (pings Redis when configured to confirm live connectivity)
+    // Public health check
     if (pathname === '/api/health' && method === 'GET') {
       const body = {
         ok: true,
@@ -460,7 +558,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, body);
     }
 
-    // Telegram Bot webhook receiver (for Vercel serverless deployments)
+    // Telegram Bot webhook
     if (pathname === '/api/telegram/webhook' && method === 'POST') {
       if (!botToken || !webhookSecret) {
         return sendJson(res, 503, { error: 'BOT_TOKEN is not configured' });
@@ -475,23 +573,13 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Public auth config (does not require Redis if just checking flags, reads approval setting when available)
+    // Public auth config
     if (pathname === '/api/auth/config' && method === 'GET') {
-      let requireApproval = true;
-      if (store.mode !== 'unconfigured') {
-        try {
-          const db = await store.load();
-          requireApproval = db.settings.requireApproval;
-        } catch {
-          // Keep safe default true if storage temporarily unreachable
-        }
-      }
       return sendJson(res, 200, {
         telegramLoginEnabled: Boolean(botToken && botUsername),
         telegramWebAppVerifyEnabled: Boolean(botToken),
         botUsername: botUsername || null,
         devLoginEnabled: allowDevLogin,
-        requireApproval,
         storageConfigured: store.mode !== 'unconfigured',
         allPermissions: ALL_PERMISSIONS,
         adminOnlyPermissions: ADMIN_ONLY_PERMISSIONS,
@@ -499,7 +587,6 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       });
     }
 
-    // Load fresh state per request (safe for serverless multi-instance execution)
     const db = await store.load();
 
     // Telegram Mini App initData auth
@@ -511,9 +598,6 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       const verified = verifyTelegramWebAppInitData(body.initData, botToken);
       if (!verified.ok) return sendJson(res, 401, { error: verified.error });
       const user = upsertTelegramUser(db, verified.user);
-      if (user.approvalStatus === 'pending') {
-        await botService.notifyAdminsOfAccessRequest(db, user);
-      }
       return issueSessionResponse(req, res, db, user);
     }
 
@@ -526,93 +610,51 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       const verified = verifyTelegramWidgetAuth(body, botToken);
       if (!verified.ok) return sendJson(res, 401, { error: verified.error });
       const user = upsertTelegramUser(db, verified.user);
-      if (user.approvalStatus === 'pending') {
-        await botService.notifyAdminsOfAccessRequest(db, user);
-      }
       return issueSessionResponse(req, res, db, user);
     }
 
     // Local development sign-in (strictly disabled unless ALLOW_DEV_LOGIN=true AND no BOT_TOKEN)
     if (pathname === '/api/auth/dev-login' && method === 'POST') {
-      if (!allowDevLogin) {
-        return sendJson(res, 404, { error: 'Not found' });
-      }
+      if (!allowDevLogin) return sendJson(res, 404, { error: 'Not found' });
       const body = await readJsonBody(req);
-      const requested = String(body.role || 'user');
+      const requested = String(body.role || 'guest');
       const presets = {
         superadmin: {
-          profile: {
-            telegramId: 'dev-superadmin-1',
-            firstName: 'Ebawak',
-            lastName: '(Superadmin)',
-            username: 'dev_superadmin',
-          },
-          role: 'superadmin',
-          approval: 'approved',
+          profile: { telegramId: 'dev-owner-1', firstName: 'Ebawak', lastName: '(Owner)', username: 'dev_owner' },
+          isSuperadmin: true,
+          creatorStatus: 'approved',
         },
-        admin: {
-          profile: {
-            telegramId: 'dev-admin-2',
-            firstName: 'Hundaol',
-            lastName: '(Admin)',
-            username: 'dev_admin',
-          },
-          role: 'admin',
-          approval: 'approved',
+        creator: {
+          profile: { telegramId: 'dev-creator-2', firstName: 'Hundaol', lastName: '(Creator)', username: 'dev_creator' },
+          isSuperadmin: false,
+          creatorStatus: 'approved',
         },
-        user: {
-          profile: {
-            telegramId: 'dev-user-3',
-            firstName: 'Tolasa',
-            lastName: '(Member)',
-            username: 'dev_member',
-          },
-          role: 'user',
-          approval: 'approved',
-        },
-        pending: {
-          profile: {
-            telegramId: 'dev-pending-4',
-            firstName: 'Chaltu',
-            lastName: '(Guest)',
-            username: 'dev_guest',
-          },
-          role: 'user',
-          approval: 'pending',
+        guest: {
+          profile: { telegramId: 'dev-guest-3', firstName: 'Tolasa', lastName: '(User)', username: 'dev_user' },
+          isSuperadmin: false,
+          creatorStatus: 'none',
         },
       };
-      const preset = presets[requested] || presets.user;
-      const user = upsertTelegramUser(db, preset.profile, preset.role, true, preset.approval);
+      const preset = presets[requested] || presets.guest;
+      const user = upsertTelegramUser(db, preset.profile, {
+        isDevAccount: true,
+        isSuperadmin: preset.isSuperadmin,
+        creatorStatus: preset.creatorStatus,
+      });
       return issueSessionResponse(req, res, db, user);
     }
 
-    // Current user session
+    // Current user session + their plans + pending requests
     if (pathname === '/api/auth/me' && method === 'GET') {
       const ctx = await requireAuth(req, res, db);
       if (!ctx) return;
+      const pendingCreatorsCount = ctx.user.isSuperadmin
+        ? db.users.filter((u) => u.creatorStatus === 'pending').length
+        : 0;
       return sendJson(res, 200, {
-        user: formatPublicUser(ctx.user, db.settings.defaultUserPermissions),
-        defaultUserPermissions: db.settings.defaultUserPermissions,
-        requireApproval: db.settings.requireApproval,
-      });
-    }
-
-    // Allow pending user to re-notify admins
-    if (pathname === '/api/auth/request-access' && method === 'POST') {
-      const ctx = await requireAuth(req, res, db);
-      if (!ctx) return;
-      if (ctx.user.approvalStatus !== 'pending') {
-        return sendJson(res, 200, {
-          ok: true,
-          notified: false,
-          user: formatPublicUser(ctx.user, db.settings.defaultUserPermissions),
-        });
-      }
-      const notified = await botService.notifyAdminsOfAccessRequest(db, ctx.user, false);
-      return sendJson(res, 200, {
-        ok: true,
-        notified,
-        user: formatPublicUser(ctx.user, db.settings.defaultUserPermissions),
+        user: formatPublicUser(ctx.user),
+        ...listUserPlansPayload(db, ctx.user.telegramId),
+        pendingCreatorsCount,
       });
     }
 
@@ -626,82 +668,386 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildCookieHeader(req, '', 0) });
     }
 
-    // Read plan
+    // Request Plan Creator status (approved once by global superadmin)
+    if (pathname === '/api/creator/request' && method === 'POST') {
+      const ctx = await requireAuth(req, res, db);
+      if (!ctx) return;
+      if (ctx.user.creatorStatus === 'approved') {
+        return sendJson(res, 200, { ok: true, notified: false, user: formatPublicUser(ctx.user) });
+      }
+      if (ctx.user.creatorStatus === 'revoked') {
+        return sendJson(res, 403, { error: 'Plan creator access has been revoked for your account' });
+      }
+      ctx.user.creatorStatus = 'pending';
+      ctx.user.creatorRequestedAt = ctx.user.creatorRequestedAt || new Date().toISOString();
+      await persist(db);
+      const notified = await botService.notifySuperadminsOfCreatorRequest(db, ctx.user, false);
+      return sendJson(res, 200, {
+        ok: true,
+        notified,
+        user: formatPublicUser(ctx.user),
+      });
+    }
+
+    // Global superadmin: list creator requests & all platform users (no private plan contents!)
+    if (pathname === '/api/superadmin/creators' && method === 'GET') {
+      const ctx = await requireSuperadmin(req, res, db);
+      if (!ctx) return;
+      const order = { pending: 0, approved: 1, revoked: 2, none: 3 };
+      const users = [...db.users]
+        .sort((a, b) => {
+          const diff = (order[a.creatorStatus] ?? 9) - (order[b.creatorStatus] ?? 9);
+          if (diff !== 0) return diff;
+          return a.firstName.localeCompare(b.firstName);
+        })
+        .map((u) => ({
+          ...formatPublicUser(u),
+          ownedPlansCount: db.memberships.filter(
+            (m) => m.userId === u.telegramId && m.role === 'owner' && m.status === 'approved'
+          ).length,
+        }));
+      return sendJson(res, 200, { users });
+    }
+
+    // Global superadmin: approve / revoke a user's Plan Creator ability
+    const creatorMatch = pathname.match(/^\/api\/superadmin\/creators\/([^/]+)$/);
+    if (creatorMatch && method === 'PATCH') {
+      const ctx = await requireSuperadmin(req, res, db);
+      if (!ctx) return;
+      const targetId = decodeURIComponent(creatorMatch[1]);
+      const body = await readJsonBody(req);
+      if (body.status !== 'approved' && body.status !== 'revoked') {
+        return sendJson(res, 400, { error: 'status must be approved or revoked' });
+      }
+      const target = db.users.find((u) => u.telegramId === targetId);
+      if (!target) return sendJson(res, 404, { error: 'User not found' });
+      if (target.isSuperadmin && body.status !== 'approved') {
+        return sendJson(res, 400, { error: 'Cannot revoke an app owner (superadmin)' });
+      }
+      const updated = await setCreatorStatus(db, targetId, body.status, ctx.user.telegramId);
+      await botService.notifyUserCreatorStatusChanged(updated);
+      return sendJson(res, 200, { user: formatPublicUser(updated) });
+    }
+
+    // Global superadmin: sync Telegram webhook, commands, and menu button
+    if (pathname === '/api/superadmin/telegram/sync' && method === 'POST') {
+      const ctx = await requireSuperadmin(req, res, db);
+      if (!ctx) return;
+      if (!botToken || !botService.hasHttpsWebApp) {
+        return sendJson(res, 400, { error: 'BOT_TOKEN and a real HTTPS WEBAPP_URL are required' });
+      }
+      const result = await botService.configureBot({
+        webhookUrl: `${webAppUrl}/api/telegram/webhook`,
+        webhookSecret,
+      });
+      return sendJson(res, 200, { ok: true, ...result });
+    }
+
+    // List current user's plans & join requests
+    if (pathname === '/api/plans' && method === 'GET') {
+      const ctx = await requireAuth(req, res, db);
+      if (!ctx) return;
+      return sendJson(res, 200, listUserPlansPayload(db, ctx.user.telegramId));
+    }
+
+    // Create a new blank plan (approved Plan Creator or global superadmin only)
+    if (pathname === '/api/plans' && method === 'POST') {
+      const ctx = await requireAuth(req, res, db);
+      if (!ctx) return;
+      if (!ctx.user.isSuperadmin && ctx.user.creatorStatus !== 'approved') {
+        return sendJson(res, 403, {
+          error: 'Plan Creator approval is required before creating a plan',
+          code: 'CREATOR_APPROVAL_REQUIRED',
+        });
+      }
+
+      const ownedCount = db.memberships.filter(
+        (m) => m.userId === ctx.user.telegramId && m.role === 'owner'
+      ).length;
+      if (ownedCount >= 50) {
+        return sendJson(res, 400, { error: 'Maximum of 50 plans per creator reached' });
+      }
+
+      const body = await readJsonBody(req);
+      const teamName = String(body.teamName ?? '').trim().slice(0, 80);
+      if (!teamName) return sendJson(res, 400, { error: 'Plan / team name is required' });
+
+      const plan = createBlankPlan({
+        teamName,
+        organization: body.organization,
+        title: body.title,
+        yearLabel: body.yearLabel,
+        currencyLabel: body.currencyLabel,
+        creatorId: ctx.user.telegramId,
+      });
+
+      const membership = {
+        planId: plan.id,
+        userId: ctx.user.telegramId,
+        role: 'owner',
+        status: 'approved',
+        customPermissions: null,
+        requestedAt: plan.createdAt,
+        approvedAt: plan.createdAt,
+        approvedBy: ctx.user.telegramId,
+        lastNotifiedAt: 0,
+      };
+
+      db.plans[plan.id] = plan;
+      db.memberships.push(membership);
+      await persist(db);
+
+      return sendJson(res, 201, {
+        plan: formatPlanForMember(plan, membership),
+        planSummary: formatPlanSummary(plan, membership),
+      });
+    }
+
+    // Request to join an existing private plan via invite code
+    if (pathname === '/api/plans/join' && method === 'POST') {
+      const ctx = await requireAuth(req, res, db);
+      if (!ctx) return;
+      const body = await readJsonBody(req);
+      const code = normalizeInviteCode(body.inviteCode);
+      if (!code || code.length < 8) {
+        return sendJson(res, 400, { error: 'Enter a valid 8-character invite code' });
+      }
+
+      const result = await requestJoinByInviteCode(db, ctx.user, code);
+      if (result.error) {
+        return sendJson(res, 404, { error: result.error });
+      }
+      if (result.membership.status === 'pending') {
+        await botService.notifyPlanApproversOfJoinRequest(db, result.plan, ctx.user, result.membership, false);
+      }
+      if (result.membership.status === 'blocked') {
+        return sendJson(res, 403, { error: 'Your request for this plan was rejected or blocked' });
+      }
+
+      return sendJson(res, 200, {
+        ok: true,
+        status: result.membership.status,
+        planId: result.plan.id,
+        teamName: result.plan.teamName,
+        ...listUserPlansPayload(db, ctx.user.telegramId),
+      });
+    }
+
+    // Plan-scoped management routes: /api/plans/:planId/...
+    const planMgmtMatch = pathname.match(
+      /^\/api\/plans\/([^/]+)\/(members|invite\/rotate|default-permissions|members\/([^/]+)\/(status|role|permissions))$/
+    );
+    if (planMgmtMatch) {
+      const planId = decodeURIComponent(planMgmtMatch[1]);
+      const action = planMgmtMatch[2];
+
+      if (action === 'members' && method === 'GET') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        const statusOrder = { pending: 0, approved: 1, blocked: 2 };
+        const members = db.memberships
+          .filter((m) => m.planId === planId)
+          .sort((a, b) => {
+            const sDiff = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);
+            if (sDiff !== 0) return sDiff;
+            return (PLAN_ROLE_RANK[b.role] || 0) - (PLAN_ROLE_RANK[a.role] || 0);
+          })
+          .map((m) => {
+            const u = db.users.find((x) => x.telegramId === m.userId);
+            return formatPlanMember(m, u, ctx.plan);
+          });
+        return sendJson(res, 200, {
+          members,
+          inviteCode: ctx.plan.inviteCode,
+          inviteLink: botService.buildDeepLink(ctx.plan.inviteCode),
+          defaultMemberPermissions: ctx.plan.defaultMemberPermissions,
+        });
+      }
+
+      if (action === 'invite/rotate' && method === 'POST') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        ctx.plan.inviteCode = generateInviteCode();
+        ctx.plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        return sendJson(res, 200, {
+          inviteCode: ctx.plan.inviteCode,
+          inviteLink: botService.buildDeepLink(ctx.plan.inviteCode),
+        });
+      }
+
+      if (action === 'default-permissions' && method === 'PATCH') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        const body = await readJsonBody(req);
+        ctx.plan.defaultMemberPermissions = sanitizeUserPermissions(body.permissions);
+        ctx.plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        const members = db.memberships
+          .filter((m) => m.planId === planId)
+          .map((m) => formatPlanMember(m, db.users.find((x) => x.telegramId === m.userId), ctx.plan));
+        return sendJson(res, 200, {
+          defaultMemberPermissions: ctx.plan.defaultMemberPermissions,
+          members,
+        });
+      }
+
+      const memberSub = planMgmtMatch[4];
+      const targetUserId = planMgmtMatch[3] ? decodeURIComponent(planMgmtMatch[3]) : '';
+
+      if (memberSub === 'status' && method === 'PATCH') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        const body = await readJsonBody(req);
+        if (!isValidMemberStatus(body.status)) {
+          return sendJson(res, 400, { error: 'Invalid status' });
+        }
+        const targetMembership = db.memberships.find(
+          (m) => m.planId === planId && m.userId === targetUserId
+        );
+        if (!targetMembership) return sendJson(res, 404, { error: 'Member not found' });
+        if (targetMembership.role === 'owner' && body.status !== 'approved') {
+          return sendJson(res, 400, { error: 'Cannot block the plan creator' });
+        }
+        if (targetMembership.role === 'admin' && ctx.membership.role !== 'owner' && body.status !== 'approved') {
+          return sendJson(res, 403, { error: 'Only the plan creator can block a plan admin' });
+        }
+        const updated = await setPlanMemberStatus(db, planId, targetUserId, body.status, ctx.user.telegramId);
+        if (body.status === 'approved' || body.status === 'blocked') {
+          await botService.notifyUserMembershipChanged(ctx.plan, updated);
+        }
+        return sendJson(res, 200, {
+          member: formatPlanMember(updated, db.users.find((x) => x.telegramId === targetUserId), ctx.plan),
+        });
+      }
+
+      if (memberSub === 'role' && method === 'PATCH') {
+        const ctx = await requirePlanOwner(req, res, db, planId);
+        if (!ctx) return;
+        const body = await readJsonBody(req);
+        if (body.role !== 'member' && body.role !== 'admin') {
+          return sendJson(res, 400, { error: 'role must be member or admin' });
+        }
+        const targetMembership = db.memberships.find(
+          (m) => m.planId === planId && m.userId === targetUserId
+        );
+        if (!targetMembership) return sendJson(res, 404, { error: 'Member not found' });
+        if (targetMembership.role === 'owner') {
+          return sendJson(res, 400, { error: 'Cannot change the plan creator’s role' });
+        }
+        targetMembership.role = body.role;
+        targetMembership.status = 'approved';
+        if (body.role === 'admin') targetMembership.customPermissions = null;
+        await persist(db);
+        return sendJson(res, 200, {
+          member: formatPlanMember(
+            targetMembership,
+            db.users.find((x) => x.telegramId === targetUserId),
+            ctx.plan
+          ),
+        });
+      }
+
+      if (memberSub === 'permissions' && method === 'PATCH') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        const targetMembership = db.memberships.find(
+          (m) => m.planId === planId && m.userId === targetUserId
+        );
+        if (!targetMembership) return sendJson(res, 404, { error: 'Member not found' });
+        if (targetMembership.role !== 'member') {
+          return sendJson(res, 400, { error: 'Plan creators and admins automatically have full access' });
+        }
+        const body = await readJsonBody(req);
+        if (body.permissions === null) {
+          targetMembership.customPermissions = null;
+        } else if (Array.isArray(body.permissions)) {
+          targetMembership.customPermissions = sanitizeUserPermissions(body.permissions);
+        } else {
+          return sendJson(res, 400, { error: 'permissions must be an array or null' });
+        }
+        await persist(db);
+        return sendJson(res, 200, {
+          member: formatPlanMember(
+            targetMembership,
+            db.users.find((x) => x.telegramId === targetUserId),
+            ctx.plan
+          ),
+        });
+      }
+    }
+
+    // Active-plan data routes (scoped via X-Plan-Id header / ?planId=...)
     if (pathname === '/api/plan' && method === 'GET') {
-      const ctx = await requireApprovedAuth(req, res, db);
+      const ctx = await requirePlanMembership(req, res, db);
       if (!ctx) return;
       const canSee =
-        hasPermission(ctx.user, db.settings.defaultUserPermissions, 'view_overview') ||
-        hasPermission(ctx.user, db.settings.defaultUserPermissions, 'view_activities') ||
-        hasPermission(ctx.user, db.settings.defaultUserPermissions, 'view_budget') ||
-        hasPermission(ctx.user, db.settings.defaultUserPermissions, 'share_summary') ||
-        hasPermission(ctx.user, db.settings.defaultUserPermissions, 'export_data');
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_overview') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_activities') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_budget') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'share_summary') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'export_data');
       if (!canSee) {
         return sendJson(res, 403, { error: 'No plan view permissions assigned to your account' });
       }
-      const { workspaceId, plan } = ensureWorkspaceForUser(db, ctx.user);
-      return sendJson(res, 200, { workspaceId, plan });
+      return sendJson(res, 200, {
+        plan: formatPlanForMember(ctx.plan, ctx.membership),
+        membership: formatPlanSummary(ctx.plan, ctx.membership),
+      });
     }
 
-    // Update plan metadata (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/meta' && method === 'PATCH') {
-      const ctx = await requireWorkspaceAdmin(req, res, db);
+      const ctx = await requirePlanAdmin(req, res, db);
       if (!ctx) return;
-      const { plan } = ensureWorkspaceForUser(db, ctx.user);
       const body = await readJsonBody(req);
-      if (typeof body.teamName === 'string') {
-        const nextTeam = body.teamName.trim().slice(0, 80);
-        if (nextTeam) plan.teamName = nextTeam;
+      if (typeof body.teamName === 'string' && body.teamName.trim()) {
+        ctx.plan.teamName = body.teamName.trim().slice(0, 80);
       }
       if (typeof body.organization === 'string') {
-        plan.organization = body.organization.trim().slice(0, 120);
+        ctx.plan.organization = body.organization.trim().slice(0, 120);
       }
-      if (typeof body.title === 'string') {
-        const nextTitle = body.title.trim().slice(0, 200);
-        if (nextTitle) plan.title = nextTitle;
+      if (typeof body.title === 'string' && body.title.trim()) {
+        ctx.plan.title = body.title.trim().slice(0, 200);
       }
-      if (typeof body.yearLabel === 'string') {
-        const nextYear = body.yearLabel.trim().slice(0, 16);
-        if (nextYear) plan.yearLabel = nextYear;
+      if (typeof body.yearLabel === 'string' && body.yearLabel.trim()) {
+        ctx.plan.yearLabel = body.yearLabel.trim().slice(0, 16);
       }
-      if (typeof body.currencyLabel === 'string') {
-        const nextCurr = body.currencyLabel.trim().slice(0, 20);
-        if (nextCurr) plan.currencyLabel = nextCurr;
+      if (typeof body.currencyLabel === 'string' && body.currencyLabel.trim()) {
+        ctx.plan.currencyLabel = body.currencyLabel.trim().slice(0, 20);
       }
-      plan.updatedAt = new Date().toISOString();
+      ctx.plan.updatedAt = new Date().toISOString();
       await persist(db);
-      return sendJson(res, 200, { plan });
+      return sendJson(res, 200, { plan: formatPlanForMember(ctx.plan, ctx.membership) });
     }
 
-    // Create activity (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/activities' && method === 'POST') {
-      const ctx = await requireWorkspaceAdmin(req, res, db);
+      const ctx = await requirePlanAdmin(req, res, db);
       if (!ctx) return;
-      const { plan } = ensureWorkspaceForUser(db, ctx.user);
-      if (plan.activities.length >= 500) {
+      if (ctx.plan.activities.length >= 500) {
         return sendJson(res, 400, { error: 'Maximum of 500 activities reached' });
       }
       const body = await readJsonBody(req);
-      const nextOrder = plan.activities.reduce((m, a) => Math.max(m, a.order), 0) + 1;
+      const nextOrder = ctx.plan.activities.reduce((m, a) => Math.max(m, a.order), 0) + 1;
       const parsed = sanitizeActivityInput({ ...body, id: undefined }, nextOrder);
       if (parsed.error) return sendJson(res, 400, { error: parsed.error });
-      plan.activities.push(parsed.activity);
-      plan.updatedAt = new Date().toISOString();
+      ctx.plan.activities.push(parsed.activity);
+      ctx.plan.updatedAt = new Date().toISOString();
       await persist(db);
-      return sendJson(res, 201, { plan, activity: parsed.activity });
+      return sendJson(res, 201, {
+        plan: formatPlanForMember(ctx.plan, ctx.membership),
+        activity: parsed.activity,
+      });
     }
 
-    // Match /api/plan/activities/:id(/progress|/cost)
     const actMatch = pathname.match(/^\/api\/plan\/activities\/([^/]+)(\/progress|\/cost)?$/);
     if (actMatch) {
       const activityId = decodeURIComponent(actMatch[1]);
       const subRoute = actMatch[2] || '';
 
       if (subRoute === '/progress' && method === 'PATCH') {
-        const ctx = await requirePermission(req, res, db, 'track_progress');
+        const ctx = await requirePlanPermission(req, res, db, 'track_progress');
         if (!ctx) return;
-        const { plan } = ensureWorkspaceForUser(db, ctx.user);
-        const existing = plan.activities.find((a) => a.id === activityId);
+        const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
         const body = await readJsonBody(req);
         const delta = Number(body.delta ?? 0);
@@ -710,16 +1056,18 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
           existing.quantity,
           Math.max(0, existing.completedCount + Math.round(delta))
         );
-        plan.updatedAt = new Date().toISOString();
+        ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
-        return sendJson(res, 200, { plan, activity: existing });
+        return sendJson(res, 200, {
+          plan: formatPlanForMember(ctx.plan, ctx.membership),
+          activity: existing,
+        });
       }
 
       if (subRoute === '/cost' && method === 'PATCH') {
-        const ctx = await requirePermission(req, res, db, 'edit_budget');
+        const ctx = await requirePlanPermission(req, res, db, 'edit_budget');
         if (!ctx) return;
-        const { plan } = ensureWorkspaceForUser(db, ctx.user);
-        const existing = plan.activities.find((a) => a.id === activityId);
+        const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
         const body = await readJsonBody(req);
         let plannedCost = null;
@@ -731,22 +1079,24 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
           plannedCost = Math.round(num);
         }
         existing.plannedCost = plannedCost;
-        plan.updatedAt = new Date().toISOString();
+        ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
-        return sendJson(res, 200, { plan, activity: existing });
+        return sendJson(res, 200, {
+          plan: formatPlanForMember(ctx.plan, ctx.membership),
+          activity: existing,
+        });
       }
 
       if (!subRoute && method === 'PATCH') {
-        const ctx = await requireApprovedAuth(req, res, db);
+        const ctx = await requirePlanMembership(req, res, db);
         if (!ctx) return;
-        const { plan } = ensureWorkspaceForUser(db, ctx.user);
-        const existing = plan.activities.find((a) => a.id === activityId);
+        const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
         const body = await readJsonBody(req);
 
-        const canEdit = hasPermission(ctx.user, db.settings.defaultUserPermissions, 'edit_activity');
-        const canBudget = hasPermission(ctx.user, db.settings.defaultUserPermissions, 'edit_budget');
-        const canProgress = hasPermission(ctx.user, db.settings.defaultUserPermissions, 'track_progress');
+        const canEdit = hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'edit_activity');
+        const canBudget = hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'edit_budget');
+        const canProgress = hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'track_progress');
 
         const costChanged =
           (body.plannedCost !== undefined && body.plannedCost !== existing.plannedCost) ||
@@ -784,9 +1134,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
                 notes: body.notes ?? existing.notes,
               }
             : {}),
-          ...(canEdit || canProgress
-            ? { completedCount: body.completedCount ?? existing.completedCount }
-            : {}),
+          ...(canEdit || canProgress ? { completedCount: body.completedCount ?? existing.completedCount } : {}),
           ...(canEdit || canBudget
             ? {
                 plannedCost: body.plannedCost !== undefined ? body.plannedCost : existing.plannedCost,
@@ -800,35 +1148,35 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         parsed.activity.id = existing.id;
         parsed.activity.order = existing.order;
 
-        plan.activities = plan.activities.map((a) =>
+        ctx.plan.activities = ctx.plan.activities.map((a) =>
           a.id === existing.id ? parsed.activity : a
         );
-        plan.updatedAt = new Date().toISOString();
+        ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
-        return sendJson(res, 200, { plan, activity: parsed.activity });
+        return sendJson(res, 200, {
+          plan: formatPlanForMember(ctx.plan, ctx.membership),
+          activity: parsed.activity,
+        });
       }
 
       if (!subRoute && method === 'DELETE') {
-        const ctx = await requireWorkspaceAdmin(req, res, db);
+        const ctx = await requirePlanAdmin(req, res, db);
         if (!ctx) return;
-        const { plan } = ensureWorkspaceForUser(db, ctx.user);
-        const existing = plan.activities.find((a) => a.id === activityId);
+        const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
-        plan.activities = plan.activities
+        ctx.plan.activities = ctx.plan.activities
           .filter((a) => a.id !== activityId)
           .sort((a, b) => a.order - b.order)
           .map((a, idx) => ({ ...a, order: idx + 1 }));
-        plan.updatedAt = new Date().toISOString();
+        ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
-        return sendJson(res, 200, { plan });
+        return sendJson(res, 200, { plan: formatPlanForMember(ctx.plan, ctx.membership) });
       }
     }
 
-    // Import Excel/CSV activities (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/import' && method === 'POST') {
-      const ctx = await requireWorkspaceAdmin(req, res, db);
+      const ctx = await requirePlanAdmin(req, res, db);
       if (!ctx) return;
-      const { plan } = ensureWorkspaceForUser(db, ctx.user);
       const body = await readJsonBody(req);
       if (!Array.isArray(body.activities) || body.activities.length === 0) {
         return sendJson(res, 400, { error: 'No activities provided' });
@@ -843,189 +1191,23 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         sanitized.push(parsed.activity);
       }
       if (typeof body.title === 'string' && body.title.trim()) {
-        plan.title = body.title.trim().slice(0, 240);
+        ctx.plan.title = body.title.trim().slice(0, 240);
       }
-      plan.sourceFileName = 'Imported spreadsheet';
-      plan.activities = sanitized;
-      plan.updatedAt = new Date().toISOString();
+      ctx.plan.sourceFileName = 'Imported spreadsheet';
+      ctx.plan.activities = sanitized;
+      ctx.plan.updatedAt = new Date().toISOString();
       await persist(db);
-      return sendJson(res, 200, { plan });
+      return sendJson(res, 200, { plan: formatPlanForMember(ctx.plan, ctx.membership) });
     }
 
-    // Reset current workspace to blank (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/reset' && method === 'POST') {
-      const ctx = await requireWorkspaceAdmin(req, res, db);
+      const ctx = await requirePlanAdmin(req, res, db);
       if (!ctx) return;
-      const { workspaceId, plan: currentPlan } = ensureWorkspaceForUser(db, ctx.user);
-      db.workspaces[workspaceId] = createBlankPlan({
-        teamName: currentPlan.teamName,
-        organization: currentPlan.organization,
-        yearLabel: currentPlan.yearLabel,
-        currencyLabel: currentPlan.currencyLabel,
-      });
+      ctx.plan.activities = [];
+      ctx.plan.sourceFileName = '';
+      ctx.plan.updatedAt = new Date().toISOString();
       await persist(db);
-      return sendJson(res, 200, { plan: db.workspaces[workspaceId] });
-    }
-
-    // Admin: list users
-    if (pathname === '/api/admin/users' && method === 'GET') {
-      const ctx = await requireRole(req, res, db, 'admin');
-      if (!ctx) return;
-      const statusOrder = { pending: 0, approved: 1, blocked: 2 };
-      const sorted = [...db.users].sort((a, b) => {
-        const sDiff = (statusOrder[a.approvalStatus] ?? 9) - (statusOrder[b.approvalStatus] ?? 9);
-        if (sDiff !== 0) return sDiff;
-        const rDiff = (ROLE_RANK[b.role] || 0) - (ROLE_RANK[a.role] || 0);
-        if (rDiff !== 0) return rDiff;
-        return a.firstName.localeCompare(b.firstName);
-      });
-      return sendJson(res, 200, {
-        users: sorted.map((u) => formatPublicUser(u, db.settings.defaultUserPermissions)),
-        defaultUserPermissions: db.settings.defaultUserPermissions,
-        requireApproval: db.settings.requireApproval,
-        allPermissions: ALL_PERMISSIONS,
-      });
-    }
-
-    // Admin: update approval gate setting
-    if (pathname === '/api/admin/settings' && method === 'PATCH') {
-      const ctx = await requireRole(req, res, db, 'admin');
-      if (!ctx) return;
-      const body = await readJsonBody(req);
-      if (typeof body.requireApproval === 'boolean') {
-        db.settings.requireApproval = body.requireApproval;
-      }
-      await persist(db);
-      return sendJson(res, 200, { requireApproval: db.settings.requireApproval });
-    }
-
-    // Superadmin: sync Telegram webhook, commands, and menu button
-    if (pathname === '/api/admin/telegram/sync' && method === 'POST') {
-      const ctx = await requireRole(req, res, db, 'superadmin');
-      if (!ctx) return;
-      if (!botToken || !botService.hasHttpsWebApp) {
-        return sendJson(res, 400, { error: 'BOT_TOKEN and a real HTTPS WEBAPP_URL are required' });
-      }
-      const result = await botService.configureBot({
-        webhookUrl: `${webAppUrl}/api/telegram/webhook`,
-        webhookSecret,
-      });
-      return sendJson(res, 200, { ok: true, ...result });
-    }
-
-    // Admin: update default user permissions (member-safe permissions only)
-    if (pathname === '/api/admin/default-permissions' && method === 'PATCH') {
-      const ctx = await requireRole(req, res, db, 'admin');
-      if (!ctx) return;
-      const body = await readJsonBody(req);
-      db.settings.defaultUserPermissions = sanitizeUserPermissions(body.permissions);
-      await persist(db);
-      return sendJson(res, 200, {
-        defaultUserPermissions: db.settings.defaultUserPermissions,
-        users: db.users.map((u) => formatPublicUser(u, db.settings.defaultUserPermissions)),
-      });
-    }
-
-    // Admin: approve/block user & assign workspace mode
-    const approvalMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/approval$/);
-    if (approvalMatch && method === 'PATCH') {
-      const ctx = await requireRole(req, res, db, 'admin');
-      if (!ctx) return;
-      const targetId = decodeURIComponent(approvalMatch[1]);
-      const target = db.users.find((u) => u.telegramId === targetId);
-      if (!target) return sendJson(res, 404, { error: 'User not found' });
-
-      const body = await readJsonBody(req);
-      const nextStatus = isValidApprovalStatus(body.status) ? body.status : target.approvalStatus;
-      const nextMode =
-        body.workspaceMode && isValidWorkspaceMode(body.workspaceMode)
-          ? body.workspaceMode
-          : target.workspaceMode;
-
-      if (superadminIds.has(target.telegramId) && nextStatus !== 'approved') {
-        return sendJson(res, 400, { error: 'Cannot block an environment-configured superadmin' });
-      }
-      if (target.role === 'superadmin' && nextStatus !== 'approved') {
-        const activeSuperadmins = db.users.filter(
-          (u) => u.role === 'superadmin' && u.approvalStatus === 'approved' && !u.isDevAccount
-        ).length;
-        if (activeSuperadmins <= 1) {
-          return sendJson(res, 400, { error: 'Cannot block the last active superadmin' });
-        }
-      }
-
-      const updated = await setUserApproval(db, targetId, nextStatus, nextMode, ctx.user.telegramId);
-      if (body.status === 'approved' || body.status === 'blocked') {
-        await botService.notifyUserAccessChanged(updated);
-      }
-      return sendJson(res, 200, {
-        user: formatPublicUser(updated, db.settings.defaultUserPermissions),
-      });
-    }
-
-    // Superadmin: update user role
-    const roleMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/role$/);
-    if (roleMatch && method === 'PATCH') {
-      const ctx = await requireRole(req, res, db, 'superadmin');
-      if (!ctx) return;
-      const targetId = decodeURIComponent(roleMatch[1]);
-      const target = db.users.find((u) => u.telegramId === targetId);
-      if (!target) return sendJson(res, 404, { error: 'User not found' });
-
-      const body = await readJsonBody(req);
-      if (!isValidRole(body.role)) return sendJson(res, 400, { error: 'Invalid role' });
-      if (superadminIds.has(target.telegramId) && body.role !== 'superadmin') {
-        return sendJson(res, 400, { error: 'Cannot demote an environment-configured superadmin' });
-      }
-      if (target.role === 'superadmin' && body.role !== 'superadmin') {
-        const superadminCount = db.users.filter(
-          (u) => u.role === 'superadmin' && !u.isDevAccount
-        ).length;
-        if (superadminCount <= 1) {
-          return sendJson(res, 400, { error: 'Cannot demote the last remaining superadmin' });
-        }
-      }
-
-      target.role = body.role;
-      if (body.role !== 'user') {
-        target.customPermissions = null;
-        target.approvalStatus = 'approved';
-        target.workspaceMode = 'shared';
-      }
-      await persist(db);
-      return sendJson(res, 200, {
-        user: formatPublicUser(target, db.settings.defaultUserPermissions),
-      });
-    }
-
-    // Admin: update per-user feature permissions
-    const permMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/permissions$/);
-    if (permMatch && method === 'PATCH') {
-      const ctx = await requireRole(req, res, db, 'admin');
-      if (!ctx) return;
-      const targetId = decodeURIComponent(permMatch[1]);
-      const target = db.users.find((u) => u.telegramId === targetId);
-      if (!target) return sendJson(res, 404, { error: 'User not found' });
-
-      if (target.role !== 'user') {
-        return sendJson(res, 400, {
-          error: 'Admins and superadmins automatically have access to all features',
-        });
-      }
-
-      const body = await readJsonBody(req);
-      if (body.permissions === null) {
-        target.customPermissions = null;
-      } else if (Array.isArray(body.permissions)) {
-        target.customPermissions = sanitizeUserPermissions(body.permissions);
-      } else {
-        return sendJson(res, 400, { error: 'permissions must be an array or null' });
-      }
-
-      await persist(db);
-      return sendJson(res, 200, {
-        user: formatPublicUser(target, db.settings.defaultUserPermissions),
-      });
+      return sendJson(res, 200, { plan: formatPlanForMember(ctx.plan, ctx.membership) });
     }
 
     return sendJson(res, 404, { error: 'API endpoint not found' });

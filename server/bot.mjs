@@ -1,26 +1,32 @@
-const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes per user
+import { normalizeInviteCode } from './permissions.mjs';
+
+const NOTIFY_COOLDOWN_MS = 10 * 60 * 1000; // 10 minutes cooldown
 
 function isNumericTelegramId(id) {
   return typeof id === 'string' && /^\d+$/.test(id);
 }
 
 function formatUserLabel(user) {
-  const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || 'User';
-  const handle = user.username ? ` (@${user.username})` : '';
-  return `${name}${handle}\nID: ${user.telegramId}`;
+  const name = [user?.firstName, user?.lastName].filter(Boolean).join(' ').trim() || 'User';
+  const handle = user?.username ? ` (@${user.username})` : '';
+  return `${name}${handle}\nID: ${user?.telegramId || ''}`;
 }
 
 export function createBotService({
   botToken,
+  botUsername,
   webAppUrl,
   superadminIds,
   getDb,
   upsertTelegramUser,
-  setUserApproval,
+  setCreatorStatus,
+  requestJoinByInviteCode,
+  setPlanMemberStatus,
   persist,
   fetchImpl = fetch,
 }) {
   const enabled = Boolean(botToken);
+  const cleanBotUsername = String(botUsername || '').trim().replace(/^@/, '');
   const cleanUrl = String(webAppUrl || '').trim().replace(/\/+$/, '');
   const isPlaceholderUrl = !cleanUrl || /example\.com/i.test(cleanUrl);
   const hasHttpsWebApp = Boolean(
@@ -43,42 +49,68 @@ export function createBotService({
     return data.result;
   }
 
-  function getApproverChatIds(db) {
+  function isGlobalSuperadminId(db, telegramId) {
+    const id = String(telegramId);
+    if (superadminIds.has(id)) return true;
+    const actor = db.users.find((u) => u.telegramId === id);
+    return Boolean(actor?.isSuperadmin);
+  }
+
+  function getGlobalSuperadminChatIds(db) {
     const ids = new Set();
     for (const id of superadminIds) {
       if (isNumericTelegramId(id)) ids.add(id);
     }
     for (const u of db.users) {
+      if (u.isSuperadmin && isNumericTelegramId(u.telegramId)) ids.add(u.telegramId);
+    }
+    return [...ids];
+  }
+
+  function isPlanApproverId(db, planId, telegramId) {
+    const id = String(telegramId);
+    return db.memberships.some(
+      (m) =>
+        m.planId === planId &&
+        m.userId === id &&
+        m.status === 'approved' &&
+        (m.role === 'owner' || m.role === 'admin')
+    );
+  }
+
+  function getPlanApproverChatIds(db, planId) {
+    const ids = new Set();
+    for (const m of db.memberships) {
       if (
-        (u.role === 'superadmin' || u.role === 'admin') &&
-        u.approvalStatus === 'approved' &&
-        isNumericTelegramId(u.telegramId)
+        m.planId === planId &&
+        m.status === 'approved' &&
+        (m.role === 'owner' || m.role === 'admin') &&
+        isNumericTelegramId(m.userId)
       ) {
-        ids.add(u.telegramId);
+        ids.add(m.userId);
       }
     }
     return [...ids];
   }
 
-  function isApproverId(db, telegramId) {
-    const id = String(telegramId);
-    if (superadminIds.has(id)) return true;
-    const actor = db.users.find((u) => u.telegramId === id);
-    return Boolean(
-      actor &&
-        actor.approvalStatus === 'approved' &&
-        (actor.role === 'admin' || actor.role === 'superadmin')
-    );
-  }
-
-  function buildApprovalKeyboard(targetId) {
+  function buildCreatorKeyboard(targetUserId) {
     return {
       inline_keyboard: [
         [
-          { text: '✅ Approve (Own Plan)', callback_data: `approve:own:${targetId}` },
-          { text: '👥 Approve (Shared)', callback_data: `approve:team:${targetId}` },
+          { text: '✅ Approve Creator', callback_data: `creator:app:${targetUserId}` },
+          { text: '🚫 Deny', callback_data: `creator:rev:${targetUserId}` },
         ],
-        [{ text: '🚫 Block', callback_data: `block:${targetId}` }],
+      ],
+    };
+  }
+
+  function buildPlanJoinKeyboard(planId, targetUserId) {
+    return {
+      inline_keyboard: [
+        [
+          { text: '✅ Approve Member', callback_data: `pjoin:app:${planId}:${targetUserId}` },
+          { text: '🚫 Reject', callback_data: `pjoin:blk:${planId}:${targetUserId}` },
+        ],
       ],
     };
   }
@@ -99,66 +131,124 @@ export function createBotService({
     };
   }
 
-  async function notifyAdminsOfAccessRequest(db, user, force = false) {
-    if (!enabled || !user || user.approvalStatus !== 'pending') return false;
+  function buildDeepLink(inviteCode) {
+    if (!cleanBotUsername || !inviteCode) return '';
+    return `https://t.me/${cleanBotUsername}?start=join_${inviteCode}`;
+  }
+
+  async function notifySuperadminsOfCreatorRequest(db, user, force = false) {
+    if (!enabled || !user || user.creatorStatus !== 'pending') return false;
     const now = Date.now();
-    if (!force && user.lastNotifiedAt && now - user.lastNotifiedAt < NOTIFY_COOLDOWN_MS) {
+    if (!force && user.lastCreatorNotifiedAt && now - user.lastCreatorNotifiedAt < NOTIFY_COOLDOWN_MS) {
       return false;
     }
 
-    const recipients = getApproverChatIds(db).filter((id) => id !== user.telegramId);
+    const recipients = getGlobalSuperadminChatIds(db).filter((id) => id !== user.telegramId);
     if (recipients.length === 0) return false;
 
-    user.lastNotifiedAt = now;
+    user.lastCreatorNotifiedAt = now;
     await persist(db);
 
     const text =
-      `🔔 New Access Request\n\n` +
+      `📋 New Plan Creator Request\n\n` +
       `${formatUserLabel(user)}\n\n` +
-      `Choose how to approve this user:\n` +
-      `• Own Plan: gets their own private plan workspace (can import Excel/CSV).\n` +
-      `• Shared: joins the shared team plan under the Permission Matrix.`;
+      `Approve once to let this subscriber create and manage their own plan(s).`;
 
     for (const chatId of recipients) {
       try {
         await tgCall('sendMessage', {
           chat_id: chatId,
           text,
-          reply_markup: buildApprovalKeyboard(user.telegramId),
+          reply_markup: buildCreatorKeyboard(user.telegramId),
         });
       } catch (err) {
-        console.error(`Failed to notify admin ${chatId}:`, err.message);
+        console.error(`Failed to notify superadmin ${chatId}:`, err.message);
       }
     }
     return true;
   }
 
-  async function notifyUserAccessChanged(user) {
+  async function notifyUserCreatorStatusChanged(user) {
     if (!enabled || !user || !isNumericTelegramId(user.telegramId)) return;
     try {
-      if (user.approvalStatus === 'approved') {
-        const modeText =
-          user.workspaceMode === 'own'
-            ? 'You have your own private plan workspace. You can add activities, track budget, or import your own Excel/CSV file.'
-            : 'You have been added to the shared team plan.';
+      if (user.creatorStatus === 'approved') {
         const payload = {
           chat_id: user.telegramId,
-          text: `✅ Your access has been approved!\n\n${modeText}`,
+          text:
+            '✅ You are now approved as a Plan Creator!\n\n' +
+            'Open the app to create your own plan(s), upload Excel/CSV templates, and invite members with your private invite code.',
         };
         if (hasHttpsWebApp) {
           payload.reply_markup = {
-            inline_keyboard: [[{ text: 'Open Mini App', web_app: { url: cleanUrl } }]],
+            inline_keyboard: [[{ text: 'Open Plan App', web_app: { url: cleanUrl } }]],
           };
         }
         await tgCall('sendMessage', payload);
-      } else if (user.approvalStatus === 'blocked') {
+      } else if (user.creatorStatus === 'revoked') {
         await tgCall('sendMessage', {
           chat_id: user.telegramId,
-          text: '🚫 Your access to this app has been disabled by an administrator.',
+          text: '🚫 Your request to create new plans was declined or revoked by the app owner.',
         });
       }
     } catch (err) {
       console.error(`Failed to notify user ${user.telegramId}:`, err.message);
+    }
+  }
+
+  async function notifyPlanApproversOfJoinRequest(db, plan, user, membership, force = false) {
+    if (!enabled || !plan || !user || !membership || membership.status !== 'pending') return false;
+    const now = Date.now();
+    if (!force && membership.lastNotifiedAt && now - membership.lastNotifiedAt < NOTIFY_COOLDOWN_MS) {
+      return false;
+    }
+
+    const recipients = getPlanApproverChatIds(db, plan.id).filter((id) => id !== user.telegramId);
+    if (recipients.length === 0) return false;
+
+    membership.lastNotifiedAt = now;
+    await persist(db);
+
+    const text =
+      `👥 Join Request — ${plan.teamName}\n\n` +
+      `${formatUserLabel(user)}\n\n` +
+      `Approve as Member (uses your plan's default permissions) or Reject.`;
+
+    for (const chatId of recipients) {
+      try {
+        await tgCall('sendMessage', {
+          chat_id: chatId,
+          text,
+          reply_markup: buildPlanJoinKeyboard(plan.id, user.telegramId),
+        });
+      } catch (err) {
+        console.error(`Failed to notify plan approver ${chatId}:`, err.message);
+      }
+    }
+    return true;
+  }
+
+  async function notifyUserMembershipChanged(plan, membership) {
+    if (!enabled || !plan || !membership || !isNumericTelegramId(membership.userId)) return;
+    try {
+      if (membership.status === 'approved') {
+        const payload = {
+          chat_id: membership.userId,
+          text: `✅ You were approved to join "${plan.teamName}"!\n\nOpen the app to access this plan.`,
+        };
+        if (hasHttpsWebApp) {
+          payload.reply_markup = {
+            inline_keyboard: [[{ text: 'Open Plan App', web_app: { url: cleanUrl } }]],
+          };
+        }
+        await tgCall('sendMessage', payload);
+      } else if (membership.status === 'blocked') {
+        await tgCall('sendMessage', {
+          chat_id: membership.userId,
+          text: `🚫 Your request to join "${plan.teamName}" was rejected or blocked.`,
+        });
+      }
+    } catch (err) {
+      console.error(`Failed to notify member ${membership.userId}:`, err.message);
     }
   }
 
@@ -167,63 +257,121 @@ export function createBotService({
     const fromId = String(callbackQuery.from?.id || '');
     const data = String(callbackQuery.data || '');
     const msg = callbackQuery.message;
-
-    if (!isApproverId(db, fromId)) {
-      await tgCall('answerCallbackQuery', {
-        callback_query_id: queryId,
-        text: 'Unauthorized: admin access required.',
-        show_alert: true,
-      });
-      return;
-    }
-
-    const parts = data.split(':');
-    let action = null;
-    let mode = null;
-    let targetId = null;
-
-    if (parts[0] === 'approve' && (parts[1] === 'own' || parts[1] === 'team') && parts[2]) {
-      action = 'approved';
-      mode = parts[1] === 'team' ? 'shared' : 'own';
-      targetId = parts.slice(2).join(':');
-    } else if (parts[0] === 'block' && parts[1]) {
-      action = 'blocked';
-      targetId = parts.slice(1).join(':');
-    } else {
-      await tgCall('answerCallbackQuery', { callback_query_id: queryId });
-      return;
-    }
-
-    const updated = await setUserApproval(db, targetId, action, mode, fromId);
-    if (!updated) {
-      await tgCall('answerCallbackQuery', {
-        callback_query_id: queryId,
-        text: 'User not found.',
-        show_alert: true,
-      });
-      return;
-    }
-
     const actorName = callbackQuery.from?.first_name || 'Admin';
-    const statusLine =
-      action === 'approved'
-        ? `✅ Approved (${mode === 'own' ? 'Own Plan' : 'Shared Plan'}) by ${actorName}`
-        : `🚫 Blocked by ${actorName}`;
+    const parts = data.split(':');
 
-    await tgCall('answerCallbackQuery', {
-      callback_query_id: queryId,
-      text: statusLine,
-    });
+    // Global Plan Creator approval callback: creator:app:<userId> | creator:rev:<userId>
+    if (parts[0] === 'creator' && (parts[1] === 'app' || parts[1] === 'rev') && parts[2]) {
+      if (!isGlobalSuperadminId(db, fromId)) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'Unauthorized: app owner (superadmin) only.',
+          show_alert: true,
+        });
+        return;
+      }
 
-    if (msg?.chat?.id && msg?.message_id) {
-      await tgCall('editMessageText', {
-        chat_id: msg.chat.id,
-        message_id: msg.message_id,
-        text: `${formatUserLabel(updated)}\n\n${statusLine}`,
-      }).catch(() => {});
+      const nextStatus = parts[1] === 'app' ? 'approved' : 'revoked';
+      const targetId = parts.slice(2).join(':');
+      const updated = await setCreatorStatus(db, targetId, nextStatus, fromId);
+      if (!updated) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'User not found.',
+          show_alert: true,
+        });
+        return;
+      }
+
+      const line =
+        nextStatus === 'approved'
+          ? `✅ Plan Creator approved by ${actorName}`
+          : `🚫 Plan Creator denied/revoked by ${actorName}`;
+
+      await tgCall('answerCallbackQuery', { callback_query_id: queryId, text: line });
+      if (msg?.chat?.id && msg?.message_id) {
+        await tgCall('editMessageText', {
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: `${formatUserLabel(updated)}\n\n${line}`,
+        }).catch(() => {});
+      }
+      await notifyUserCreatorStatusChanged(updated);
+      return;
     }
 
-    await notifyUserAccessChanged(updated);
+    // Plan Member join approval callback: pjoin:app:<planId>:<userId> | pjoin:blk:<planId>:<userId>
+    if (parts[0] === 'pjoin' && (parts[1] === 'app' || parts[1] === 'blk') && parts.length >= 4) {
+      const planId = parts[2];
+      const targetId = parts.slice(3).join(':');
+
+      if (!isPlanApproverId(db, planId, fromId)) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'Unauthorized: only this plan’s creator or admins can approve.',
+          show_alert: true,
+        });
+        return;
+      }
+
+      const plan = db.plans[planId];
+      if (!plan) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'Plan not found.',
+          show_alert: true,
+        });
+        return;
+      }
+
+      const nextStatus = parts[1] === 'app' ? 'approved' : 'blocked';
+      const targetMembership = db.memberships.find(
+        (m) => m.planId === planId && m.userId === targetId
+      );
+      if (
+        targetMembership &&
+        targetMembership.role === 'admin' &&
+        nextStatus !== 'approved' &&
+        !db.memberships.some(
+          (m) => m.planId === planId && m.userId === fromId && m.status === 'approved' && m.role === 'owner'
+        )
+      ) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'Only the plan creator can reject/block a plan admin.',
+          show_alert: true,
+        });
+        return;
+      }
+      const updatedMembership = await setPlanMemberStatus(db, planId, targetId, nextStatus, fromId);
+      if (!updatedMembership) {
+        await tgCall('answerCallbackQuery', {
+          callback_query_id: queryId,
+          text: 'Request not found or protected.',
+          show_alert: true,
+        });
+        return;
+      }
+
+      const targetUser = db.users.find((u) => u.telegramId === targetId);
+      const line =
+        nextStatus === 'approved'
+          ? `✅ Approved as Member by ${actorName}`
+          : `🚫 Rejected/Blocked by ${actorName}`;
+
+      await tgCall('answerCallbackQuery', { callback_query_id: queryId, text: line });
+      if (msg?.chat?.id && msg?.message_id) {
+        await tgCall('editMessageText', {
+          chat_id: msg.chat.id,
+          message_id: msg.message_id,
+          text: `Plan: ${plan.teamName}\n${formatUserLabel(targetUser || { telegramId: targetId })}\n\n${line}`,
+        }).catch(() => {});
+      }
+      await notifyUserMembershipChanged(plan, updatedMembership);
+      return;
+    }
+
+    await tgCall('answerCallbackQuery', { callback_query_id: queryId });
   }
 
   async function handleMessage(msg, db) {
@@ -239,11 +387,13 @@ export function createBotService({
     };
 
     if (msg.web_app_data?.data) {
-      const sender = db.users.find((u) => u.telegramId === fromId);
-      if (!sender || sender.approvalStatus !== 'approved') {
+      const hasAnyMembership = db.memberships.some(
+        (m) => m.userId === fromId && m.status === 'approved'
+      );
+      if (!hasAnyMembership) {
         await tgCall('sendMessage', {
           chat_id: chatId,
-          text: 'Your account is not approved yet.',
+          text: 'Join or create a plan first to share summaries.',
         });
         return;
       }
@@ -254,10 +404,7 @@ export function createBotService({
           text: payload.summary || msg.web_app_data.data,
         });
       } catch {
-        await tgCall('sendMessage', {
-          chat_id: chatId,
-          text: msg.web_app_data.data,
-        });
+        await tgCall('sendMessage', { chat_id: chatId, text: msg.web_app_data.data });
       }
       return;
     }
@@ -268,113 +415,223 @@ export function createBotService({
     const [rawCmd, arg1, arg2] = text.split(/\s+/);
     const cmd = rawCmd.toLowerCase().split('@')[0];
 
+    // /start [join_<INVITE_CODE>]
     if (cmd === '/start' || cmd === '/plan') {
-      const user = upsertTelegramUser(db, profile, null, false);
+      const user = upsertTelegramUser(db, profile);
       await persist(db);
 
-      if (user.approvalStatus === 'approved') {
-        const desc =
-          user.workspaceMode === 'own'
-            ? 'Your personal plan workspace is ready. Tap below to open the app.'
-            : 'Welcome back! Tap below to open the team plan app.';
-        const payload = { chat_id: chatId, text: desc };
-        const kb = buildOpenAppKeyboard();
-        if (kb) payload.reply_markup = kb;
-        await tgCall('sendMessage', payload);
-      } else if (user.approvalStatus === 'blocked') {
+      // Deep-link invite join: /start join_XXXX-XXXX
+      if (arg1 && arg1.toLowerCase().startsWith('join_')) {
+        const code = normalizeInviteCode(arg1.slice(5));
+        const res = await requestJoinByInviteCode(db, user, code);
+        if (res.error) {
+          await tgCall('sendMessage', { chat_id: chatId, text: `⚠️ ${res.error}` });
+          return;
+        }
+        if (res.membership.status === 'approved') {
+          const payload = {
+            chat_id: chatId,
+            text: `✅ You are already a member of "${res.plan.teamName}".`,
+          };
+          const kb = buildOpenAppKeyboard();
+          if (kb) payload.reply_markup = kb;
+          await tgCall('sendMessage', payload);
+          return;
+        }
+        if (res.membership.status === 'blocked') {
+          await tgCall('sendMessage', {
+            chat_id: chatId,
+            text: '🚫 Your request for this invite link cannot be processed.',
+          });
+          return;
+        }
+        await notifyPlanApproversOfJoinRequest(db, res.plan, user, res.membership);
         await tgCall('sendMessage', {
           chat_id: chatId,
-          text: '🚫 Access to this app has been disabled for your account.',
+          text: `⏳ Join request sent to the creator/admins of "${res.plan.teamName}".\nYou will be notified here once approved.`,
         });
-      } else {
-        await notifyAdminsOfAccessRequest(db, user);
+        return;
+      }
+
+      const approvedCount = db.memberships.filter(
+        (m) => m.userId === user.telegramId && m.status === 'approved'
+      ).length;
+
+      let greeting =
+        `Welcome to Plan Tracker!\n\n` +
+        (approvedCount > 0
+          ? `You have ${approvedCount} active plan(s). Tap below to open the app.`
+          : user.creatorStatus === 'approved'
+            ? `You are approved to create plans! Tap below to open the app and create your first plan.`
+            : user.creatorStatus === 'pending'
+              ? `Your request to create plans is pending owner approval.\nOr open the app to join a team plan using an invite code.`
+              : `Open the app to join a plan with an invite code or request permission to create your own plan (/requestplan).`);
+
+      const payload = { chat_id: chatId, text: greeting };
+      const kb = buildOpenAppKeyboard();
+      if (kb) payload.reply_markup = kb;
+      await tgCall('sendMessage', payload);
+      return;
+    }
+
+    // Any user can request Plan Creator status via /requestplan
+    if (cmd === '/requestplan') {
+      const user = upsertTelegramUser(db, profile);
+      if (user.creatorStatus === 'approved') {
         await tgCall('sendMessage', {
           chat_id: chatId,
-          text:
-            `⏳ Request sent for approval.\n\n` +
-            `Your Telegram ID: ${user.telegramId}\n` +
-            `You will receive a message here as soon as an admin allows your access.`,
+          text: '✅ You are already approved to create plans! Open the app to create a new plan.',
         });
+        return;
+      }
+      if (user.creatorStatus === 'revoked') {
+        await tgCall('sendMessage', {
+          chat_id: chatId,
+          text: '🚫 Plan creator access is currently disabled for your account.',
+        });
+        return;
+      }
+      user.creatorStatus = 'pending';
+      user.creatorRequestedAt = user.creatorRequestedAt || new Date().toISOString();
+      await persist(db);
+      await notifySuperadminsOfCreatorRequest(db, user, false);
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `⏳ Request sent to the app owner.\nYour Telegram ID: ${user.telegramId}\nYou will be notified here once approved.`,
+      });
+      return;
+    }
+
+    // Plan owners/admins can view their invite codes via /invite
+    if (cmd === '/invite') {
+      const adminMemberships = db.memberships.filter(
+        (m) =>
+          m.userId === fromId &&
+          m.status === 'approved' &&
+          (m.role === 'owner' || m.role === 'admin')
+      );
+      if (adminMemberships.length === 0) {
+        await tgCall('sendMessage', {
+          chat_id: chatId,
+          text: 'You are not a creator or admin of any plan yet.',
+        });
+        return;
+      }
+      const lines = adminMemberships
+        .map((m) => {
+          const p = db.plans[m.planId];
+          if (!p) return null;
+          const link = buildDeepLink(p.inviteCode);
+          return `• ${p.teamName}\n  Code: ${p.inviteCode}${link ? `\n  Link: ${link}` : ''}`;
+        })
+        .filter(Boolean);
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `Invite Codes & Links:\n\n${lines.join('\n\n')}`,
+      });
+      return;
+    }
+
+    // /pending shows creator requests (for global superadmin) + join requests (for plans this user owns/admins)
+    if (cmd === '/pending') {
+      let sent = 0;
+      if (isGlobalSuperadminId(db, fromId)) {
+        const pendingCreators = db.users.filter((u) => u.creatorStatus === 'pending');
+        for (const u of pendingCreators.slice(0, 10)) {
+          await tgCall('sendMessage', {
+            chat_id: chatId,
+            text: `📋 Pending Plan Creator\n${formatUserLabel(u)}`,
+            reply_markup: buildCreatorKeyboard(u.telegramId),
+          });
+          sent++;
+        }
+      }
+
+      const myAdminPlanIds = new Set(
+        db.memberships
+          .filter(
+            (m) =>
+              m.userId === fromId &&
+              m.status === 'approved' &&
+              (m.role === 'owner' || m.role === 'admin')
+          )
+          .map((m) => m.planId)
+      );
+      const pendingJoins = db.memberships.filter(
+        (m) => m.status === 'pending' && myAdminPlanIds.has(m.planId)
+      );
+      for (const m of pendingJoins.slice(0, 10)) {
+        const plan = db.plans[m.planId];
+        const target = db.users.find((u) => u.telegramId === m.userId);
+        if (!plan) continue;
+        await tgCall('sendMessage', {
+          chat_id: chatId,
+          text: `👥 Pending Join — ${plan.teamName}\n${formatUserLabel(target || { telegramId: m.userId })}`,
+          reply_markup: buildPlanJoinKeyboard(plan.id, m.userId),
+        });
+        sent++;
+      }
+
+      if (sent === 0) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'No pending requests for you.' });
       }
       return;
     }
 
-    if (['/pending', '/users', '/approve', '/allow', '/block'].includes(cmd)) {
-      if (!isApproverId(db, fromId)) {
-        await tgCall('sendMessage', {
-          chat_id: chatId,
-          text: 'Unauthorized: admin command.',
-        });
+    // Global superadmin command shortcuts
+    if (cmd === '/approvecreator' && arg1) {
+      if (!isGlobalSuperadminId(db, fromId)) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'Unauthorized: superadmin only.' });
         return;
       }
-
-      if (cmd === '/pending') {
-        const pending = db.users.filter((u) => u.approvalStatus === 'pending');
-        if (pending.length === 0) {
-          await tgCall('sendMessage', { chat_id: chatId, text: 'No pending access requests.' });
-          return;
-        }
-        for (const u of pending.slice(0, 10)) {
-          await tgCall('sendMessage', {
-            chat_id: chatId,
-            text: `⏳ Pending\n${formatUserLabel(u)}`,
-            reply_markup: buildApprovalKeyboard(u.telegramId),
-          });
-        }
+      const updated = await setCreatorStatus(db, arg1, 'approved', fromId);
+      if (!updated) {
+        await tgCall('sendMessage', { chat_id: chatId, text: `User ${arg1} not found.` });
         return;
       }
-
-      if (cmd === '/users') {
-        if (db.users.length === 0) {
-          await tgCall('sendMessage', { chat_id: chatId, text: 'No users yet.' });
-          return;
-        }
-        const lines = db.users.slice(0, 30).map((u) => {
-          const badge =
-            u.approvalStatus === 'approved' ? '✅' : u.approvalStatus === 'blocked' ? '🚫' : '⏳';
-          const mode = u.role === 'user' ? `/${u.workspaceMode}` : '';
-          return `${badge} ${u.firstName}${u.username ? ` (@${u.username})` : ''} — ${u.role}${mode} [${u.telegramId}]`;
-        });
-        await tgCall('sendMessage', { chat_id: chatId, text: lines.join('\n') });
-        return;
-      }
-
-      if ((cmd === '/approve' || cmd === '/allow') && arg1) {
-        const mode = arg2 === 'shared' || arg2 === 'team' ? 'shared' : 'own';
-        const updated = await setUserApproval(db, arg1, 'approved', mode, fromId);
-        if (!updated) {
-          await tgCall('sendMessage', {
-            chat_id: chatId,
-            text: `User ${arg1} not found. Ask them to send /start first.`,
-          });
-          return;
-        }
-        await tgCall('sendMessage', {
-          chat_id: chatId,
-          text: `✅ Approved ${updated.firstName} (${mode === 'own' ? 'Own Plan' : 'Shared Plan'}).`,
-        });
-        await notifyUserAccessChanged(updated);
-        return;
-      }
-
-      if (cmd === '/block' && arg1) {
-        const updated = await setUserApproval(db, arg1, 'blocked', null, fromId);
-        if (!updated) {
-          await tgCall('sendMessage', { chat_id: chatId, text: `User ${arg1} not found.` });
-          return;
-        }
-        await tgCall('sendMessage', {
-          chat_id: chatId,
-          text: `🚫 Blocked ${updated.firstName} [${updated.telegramId}].`,
-        });
-        await notifyUserAccessChanged(updated);
-        return;
-      }
-
       await tgCall('sendMessage', {
         chat_id: chatId,
-        text: 'Usage:\n/pending\n/users\n/approve <telegramId> [own|shared]\n/block <telegramId>',
+        text: `✅ Approved ${updated.firstName} as Plan Creator.`,
       });
+      await notifyUserCreatorStatusChanged(updated);
+      return;
+    }
+
+    if (cmd === '/revokecreator' && arg1) {
+      if (!isGlobalSuperadminId(db, fromId)) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'Unauthorized: superadmin only.' });
+        return;
+      }
+      const updated = await setCreatorStatus(db, arg1, 'revoked', fromId);
+      if (!updated) {
+        await tgCall('sendMessage', { chat_id: chatId, text: `User ${arg1} not found.` });
+        return;
+      }
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `🚫 Revoked creator status for ${updated.firstName}.`,
+      });
+      await notifyUserCreatorStatusChanged(updated);
+      return;
+    }
+
+    // Plan creator/admin shortcut: /approve <planId> <userId>
+    if (cmd === '/approve' && arg1 && arg2) {
+      if (!isPlanApproverId(db, arg1, fromId)) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'Unauthorized for that plan.' });
+        return;
+      }
+      const plan = db.plans[arg1];
+      const updated = await setPlanMemberStatus(db, arg1, arg2, 'approved', fromId);
+      if (!plan || !updated) {
+        await tgCall('sendMessage', { chat_id: chatId, text: 'Plan or join request not found.' });
+        return;
+      }
+      await tgCall('sendMessage', {
+        chat_id: chatId,
+        text: `✅ Approved user ${arg2} to join "${plan.teamName}".`,
+      });
+      await notifyUserMembershipChanged(plan, updated);
     }
   }
 
@@ -391,11 +648,10 @@ export function createBotService({
     if (!enabled) return { configured: false };
     await tgCall('setMyCommands', {
       commands: [
-        { command: 'start', description: 'Open app or request access' },
-        { command: 'pending', description: 'Admin: review pending requests' },
-        { command: 'users', description: 'Admin: list users' },
-        { command: 'approve', description: 'Admin: approve <id> [own|shared]' },
-        { command: 'block', description: 'Admin: block <id>' },
+        { command: 'start', description: 'Open app or join via invite link' },
+        { command: 'requestplan', description: 'Request permission to create plans' },
+        { command: 'pending', description: 'Review pending approval requests' },
+        { command: 'invite', description: 'Show invite codes for your plans' },
       ],
     });
 
@@ -432,7 +688,7 @@ export function createBotService({
     if (!enabled) return;
     try {
       await configureBot();
-      console.log('  Telegram Bot poller:   ACTIVE (approval buttons enabled)');
+      console.log('  Telegram Bot poller:   ACTIVE (two-tier approvals enabled)');
     } catch (err) {
       console.error('Telegram Bot configure error:', err.message);
     }
@@ -459,8 +715,11 @@ export function createBotService({
   return {
     enabled,
     hasHttpsWebApp,
-    notifyAdminsOfAccessRequest,
-    notifyUserAccessChanged,
+    buildDeepLink,
+    notifySuperadminsOfCreatorRequest,
+    notifyUserCreatorStatusChanged,
+    notifyPlanApproversOfJoinRequest,
+    notifyUserMembershipChanged,
     configureBot,
     handleUpdate,
     startPolling,

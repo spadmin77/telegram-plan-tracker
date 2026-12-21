@@ -4,79 +4,201 @@ import { fileURLToPath } from 'node:url';
 import { createClient } from 'redis';
 import {
   DEFAULT_USER_PERMISSIONS,
-  SHARED_WORKSPACE_ID,
-  createBlankPlan,
-  isValidApprovalStatus,
-  isValidWorkspaceMode,
-  resolveEffectivePermissions,
+  generateInviteCode,
+  isValidCreatorStatus,
+  isValidMemberStatus,
+  isValidPlanRole,
+  resolveMembershipPermissions,
   sanitizeUserPermissions,
 } from './permissions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_DIR = path.join(__dirname, 'data');
-const REDIS_DB_KEY = process.env.REDIS_DB_KEY || 'plan_tracker:db:v1';
+const REDIS_DB_KEY = process.env.REDIS_DB_KEY || 'plan_tracker:db:v2';
+const LEGACY_REDIS_DB_KEY = 'plan_tracker:db:v1';
 
 // Cache TCP Redis client across warm serverless invocations
 const tcpClientCache = new Map();
 
 export function createEmptyDb() {
   return {
-    workspaces: {
-      [SHARED_WORKSPACE_ID]: createBlankPlan(),
-    },
-    settings: {
-      defaultUserPermissions: [...DEFAULT_USER_PERMISSIONS],
-      requireApproval: true,
-    },
+    version: 2,
+    plans: {},
+    memberships: [],
     users: [],
     sessions: [],
   };
 }
 
 function normalizeUser(user) {
-  const approvalStatus = isValidApprovalStatus(user.approvalStatus)
-    ? user.approvalStatus
-    : 'approved';
-  const workspaceMode = isValidWorkspaceMode(user.workspaceMode)
-    ? user.workspaceMode
-    : 'shared';
+  const isSuperadmin = Boolean(user.isSuperadmin || user.role === 'superadmin');
+  let creatorStatus = isValidCreatorStatus(user.creatorStatus) ? user.creatorStatus : 'none';
+  if (isSuperadmin) creatorStatus = 'approved';
+
+  const now = new Date().toISOString();
   return {
-    ...user,
-    approvalStatus,
-    workspaceMode:
-      user.role === 'admin' || user.role === 'superadmin' ? 'shared' : workspaceMode,
-    requestedAt: user.requestedAt || user.createdAt || new Date().toISOString(),
-    approvedAt: user.approvedAt || (approvalStatus === 'approved' ? user.createdAt : null),
-    approvedBy: user.approvedBy || null,
-    lastNotifiedAt: Number(user.lastNotifiedAt || 0),
+    telegramId: String(user.telegramId),
+    firstName: String(user.firstName || 'User'),
+    lastName: String(user.lastName || ''),
+    username: String(user.username || ''),
+    photoUrl: String(user.photoUrl || ''),
+    isSuperadmin,
+    creatorStatus,
+    creatorRequestedAt: user.creatorRequestedAt || null,
+    creatorApprovedAt: user.creatorApprovedAt || (creatorStatus === 'approved' ? user.createdAt || now : null),
+    creatorApprovedBy: user.creatorApprovedBy || null,
+    lastCreatorNotifiedAt: Number(user.lastCreatorNotifiedAt || 0),
+    isDevAccount: Boolean(user.isDevAccount),
+    createdAt: user.createdAt || now,
+    lastLoginAt: user.lastLoginAt || now,
   };
+}
+
+function normalizeMembership(m) {
+  const role = isValidPlanRole(m.role) ? m.role : 'member';
+  const status = isValidMemberStatus(m.status) ? m.status : 'pending';
+  const now = new Date().toISOString();
+  return {
+    planId: String(m.planId),
+    userId: String(m.userId),
+    role,
+    status,
+    customPermissions: Array.isArray(m.customPermissions)
+      ? sanitizeUserPermissions(m.customPermissions)
+      : null,
+    requestedAt: m.requestedAt || now,
+    approvedAt: m.approvedAt || (status === 'approved' ? now : null),
+    approvedBy: m.approvedBy || null,
+    lastNotifiedAt: Number(m.lastNotifiedAt || 0),
+  };
+}
+
+function normalizePlan(planId, rawPlan) {
+  const now = new Date().toISOString();
+  const teamName = String(rawPlan?.teamName || 'My Plan').trim().slice(0, 80) || 'My Plan';
+  const yearLabel = String(rawPlan?.yearLabel || new Date().getFullYear()).trim().slice(0, 16);
+  const organization = String(rawPlan?.organization || '').trim().slice(0, 120);
+  return {
+    id: String(rawPlan?.id || planId),
+    version: 1,
+    title:
+      String(rawPlan?.title || '').trim().slice(0, 200) ||
+      (organization ? `${organization} — ${teamName} (${yearLabel})` : `${teamName} (${yearLabel})`),
+    organization,
+    teamName,
+    yearLabel,
+    sourceFileName: String(rawPlan?.sourceFileName || ''),
+    currencyLabel: String(rawPlan?.currencyLabel || 'ETB').trim().slice(0, 20) || 'ETB',
+    creatorId: String(rawPlan?.creatorId || ''),
+    inviteCode: String(rawPlan?.inviteCode || generateInviteCode()),
+    defaultMemberPermissions: Array.isArray(rawPlan?.defaultMemberPermissions)
+      ? sanitizeUserPermissions(rawPlan.defaultMemberPermissions)
+      : [...DEFAULT_USER_PERMISSIONS],
+    createdAt: rawPlan?.createdAt || now,
+    updatedAt: rawPlan?.updatedAt || now,
+    activities: Array.isArray(rawPlan?.activities) ? rawPlan.activities : [],
+  };
+}
+
+function migrateLegacyV1(parsed) {
+  const db = createEmptyDb();
+  const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
+  const defaultPerms = Array.isArray(parsed.settings?.defaultUserPermissions)
+    ? sanitizeUserPermissions(parsed.settings.defaultUserPermissions)
+    : [...DEFAULT_USER_PERMISSIONS];
+
+  const firstSuper = rawUsers.find((u) => u.role === 'superadmin');
+  const migratedCreatorId = firstSuper ? String(firstSuper.telegramId) : '';
+
+  db.users = rawUsers.map((u) =>
+    normalizeUser({
+      ...u,
+      isSuperadmin: u.role === 'superadmin',
+      creatorStatus:
+        u.role === 'superadmin' || u.role === 'admin' || u.workspaceMode === 'own'
+          ? 'approved'
+          : 'none',
+    })
+  );
+  db.sessions = Array.isArray(parsed.sessions) ? parsed.sessions : [];
+
+  const workspaces = parsed.workspaces && typeof parsed.workspaces === 'object' ? parsed.workspaces : {};
+  for (const [wsId, wsPlan] of Object.entries(workspaces)) {
+    const hasActivities = Array.isArray(wsPlan?.activities) && wsPlan.activities.length > 0;
+    const isLegacyShared = wsId === 'ws-shared' || wsId === 'ws-beriyaansii';
+
+    if (isLegacyShared) {
+      if (!hasActivities && rawUsers.length === 0) continue;
+      const planId = 'p_default';
+      db.plans[planId] = normalizePlan(planId, {
+        ...wsPlan,
+        id: planId,
+        creatorId: migratedCreatorId,
+        defaultMemberPermissions: defaultPerms,
+      });
+      for (const u of rawUsers) {
+        if (u.workspaceMode === 'own' && u.role === 'user') continue;
+        const planRole =
+          u.role === 'superadmin' ? 'owner' : u.role === 'admin' ? 'admin' : 'member';
+        const status =
+          u.approvalStatus === 'blocked'
+            ? 'blocked'
+            : u.approvalStatus === 'pending'
+              ? 'pending'
+              : 'approved';
+        db.memberships.push(
+          normalizeMembership({
+            planId,
+            userId: u.telegramId,
+            role: planRole,
+            status,
+            customPermissions: u.customPermissions ?? null,
+          })
+        );
+      }
+    } else if (wsId.startsWith('ws-')) {
+      const ownerId = wsId.slice(3);
+      const planId = `p_${ownerId.slice(0, 8)}`;
+      db.plans[planId] = normalizePlan(planId, {
+        ...wsPlan,
+        id: planId,
+        creatorId: ownerId,
+        defaultMemberPermissions: defaultPerms,
+      });
+      db.memberships.push(
+        normalizeMembership({
+          planId,
+          userId: ownerId,
+          role: 'owner',
+          status: 'approved',
+        })
+      );
+    }
+  }
+
+  return db;
 }
 
 export function normalizeDb(parsed) {
   if (!parsed || typeof parsed !== 'object') return createEmptyDb();
-  const workspaces =
-    parsed.workspaces && typeof parsed.workspaces === 'object' ? { ...parsed.workspaces } : {};
-  if (
-    !workspaces[SHARED_WORKSPACE_ID] ||
-    !Array.isArray(workspaces[SHARED_WORKSPACE_ID].activities)
-  ) {
-    workspaces[SHARED_WORKSPACE_ID] = createBlankPlan();
+  if (parsed.version === 2 && parsed.plans && typeof parsed.plans === 'object') {
+    const plans = {};
+    for (const [id, p] of Object.entries(parsed.plans)) {
+      if (p && typeof p === 'object') {
+        plans[id] = normalizePlan(id, p);
+      }
+    }
+    return {
+      version: 2,
+      plans,
+      memberships: Array.isArray(parsed.memberships)
+        ? parsed.memberships.filter((m) => m && plans[m.planId]).map(normalizeMembership)
+        : [],
+      users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
+    };
   }
-
-  return {
-    workspaces,
-    settings: {
-      defaultUserPermissions: Array.isArray(parsed.settings?.defaultUserPermissions)
-        ? sanitizeUserPermissions(parsed.settings.defaultUserPermissions)
-        : [...DEFAULT_USER_PERMISSIONS],
-      requireApproval:
-        typeof parsed.settings?.requireApproval === 'boolean'
-          ? parsed.settings.requireApproval
-          : true,
-    },
-    users: Array.isArray(parsed.users) ? parsed.users.map(normalizeUser) : [],
-    sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
-  };
+  return migrateLegacyV1(parsed);
 }
 
 export function getRedisConfig(env = process.env) {
@@ -85,8 +207,6 @@ export function getRedisConfig(env = process.env) {
   if (directUrl && directToken) {
     return { url: directUrl.replace(/\/+$/, ''), token: directToken };
   }
-
-  // Support custom-prefixed Vercel Marketplace Upstash REST integrations
   for (const [key, val] of Object.entries(env)) {
     const url = typeof val === 'string' ? val.trim() : '';
     if (!url) continue;
@@ -129,7 +249,6 @@ async function getConnectedTcpClient(url) {
     if (client && client.isOpen) return client;
     tcpClientCache.delete(url);
   }
-
   const promise = (async () => {
     const client = createClient({
       url,
@@ -197,40 +316,34 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
     return false;
   }
 
+  async function loadFromRaw(rawGetter) {
+    let raw = await rawGetter(REDIS_DB_KEY);
+    if (!raw && REDIS_DB_KEY !== LEGACY_REDIS_DB_KEY) {
+      raw = await rawGetter(LEGACY_REDIS_DB_KEY);
+    }
+    if (!raw) {
+      const fresh = createEmptyDb();
+      await save(fresh);
+      return fresh;
+    }
+    try {
+      const normalized = normalizeDb(typeof raw === 'string' ? JSON.parse(raw) : raw);
+      return normalized;
+    } catch {
+      const fresh = createEmptyDb();
+      await save(fresh);
+      return fresh;
+    }
+  }
+
   async function load() {
     if (mode === 'redis') {
-      const raw = await redisRestCommand(['GET', REDIS_DB_KEY]);
-      if (!raw) {
-        const fresh = createEmptyDb();
-        await save(fresh);
-        return fresh;
-      }
-      try {
-        return normalizeDb(typeof raw === 'string' ? JSON.parse(raw) : raw);
-      } catch {
-        const fresh = createEmptyDb();
-        await save(fresh);
-        return fresh;
-      }
+      return loadFromRaw((key) => redisRestCommand(['GET', key]));
     }
-
     if (mode === 'redis-tcp') {
       const client = await getConnectedTcpClient(tcpRedisUrl);
-      const raw = await client.get(REDIS_DB_KEY);
-      if (!raw) {
-        const fresh = createEmptyDb();
-        await save(fresh);
-        return fresh;
-      }
-      try {
-        return normalizeDb(JSON.parse(raw));
-      } catch {
-        const fresh = createEmptyDb();
-        await save(fresh);
-        return fresh;
-      }
+      return loadFromRaw((key) => client.get(key));
     }
-
     if (mode === 'unconfigured') {
       const err = new Error(
         'Persistent storage is not configured on Vercel. Connect Redis (REDIS_URL / KV_REST_API_URL / UPSTASH_REDIS_REST_URL).'
@@ -238,7 +351,6 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
       err.statusCode = 503;
       throw err;
     }
-
     fs.mkdirSync(dataDir, { recursive: true });
     if (!fs.existsSync(dbPath)) {
       const fresh = createEmptyDb();
@@ -258,24 +370,20 @@ export function createStore({ env = process.env, fetchImpl = fetch } = {}) {
   async function save(db) {
     pruneExpiredSessions(db);
     const serialized = JSON.stringify(db);
-
     if (mode === 'redis') {
       await redisRestCommand(['SET', REDIS_DB_KEY, serialized]);
       return;
     }
-
     if (mode === 'redis-tcp') {
       const client = await getConnectedTcpClient(tcpRedisUrl);
       await client.set(REDIS_DB_KEY, serialized);
       return;
     }
-
     if (mode === 'unconfigured') {
       const err = new Error('Persistent storage is not configured on Vercel.');
       err.statusCode = 503;
       throw err;
     }
-
     fs.mkdirSync(dataDir, { recursive: true });
     const tmpPath = `${dbPath}.${process.pid}.${Date.now()}.tmp`;
     fs.writeFileSync(tmpPath, JSON.stringify(db, null, 2), 'utf8');
@@ -292,58 +400,79 @@ export function pruneExpiredSessions(db) {
   return db.sessions.length !== before;
 }
 
-export function getWorkspaceIdForUser(user) {
-  if (user.role === 'superadmin' || user.role === 'admin' || user.workspaceMode === 'shared') {
-    return SHARED_WORKSPACE_ID;
-  }
-  return `ws-${user.telegramId}`;
-}
-
-export function ensureWorkspaceForUser(db, user) {
-  const wsId = getWorkspaceIdForUser(user);
-  if (!db.workspaces[wsId]) {
-    const teamLabel = user.firstName ? `${user.firstName}'s Plan` : 'My Plan';
-    db.workspaces[wsId] = createBlankPlan({
-      teamName: teamLabel,
-      organization: teamLabel,
-      yearLabel: String(new Date().getFullYear()),
-      currencyLabel: 'ETB',
-    });
-  }
-  return { workspaceId: wsId, plan: db.workspaces[wsId] };
-}
-
-export function formatPublicUser(user, defaultUserPermissions) {
-  const approvalStatus = isValidApprovalStatus(user.approvalStatus)
-    ? user.approvalStatus
-    : 'pending';
-  const workspaceMode =
-    user.role === 'admin' || user.role === 'superadmin'
-      ? 'shared'
-      : isValidWorkspaceMode(user.workspaceMode)
-        ? user.workspaceMode
-        : 'own';
-
+export function formatPublicUser(user) {
   return {
     telegramId: user.telegramId,
     firstName: user.firstName,
     lastName: user.lastName || '',
     username: user.username || '',
     photoUrl: user.photoUrl || '',
-    role: user.role,
-    approvalStatus,
-    workspaceMode,
-    customPermissions: Array.isArray(user.customPermissions)
-      ? sanitizeUserPermissions(user.customPermissions)
-      : null,
-    effectivePermissions: resolveEffectivePermissions(
-      { ...user, approvalStatus, workspaceMode },
-      defaultUserPermissions
-    ),
+    isSuperadmin: Boolean(user.isSuperadmin),
+    creatorStatus: isValidCreatorStatus(user.creatorStatus) ? user.creatorStatus : 'none',
     isDevAccount: Boolean(user.isDevAccount),
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt,
-    requestedAt: user.requestedAt || user.createdAt,
-    approvedAt: user.approvedAt || null,
+    creatorRequestedAt: user.creatorRequestedAt || null,
+    creatorApprovedAt: user.creatorApprovedAt || null,
   };
+}
+
+export function formatPlanSummary(plan, membership) {
+  const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
+  return {
+    id: plan.id,
+    teamName: plan.teamName,
+    organization: plan.organization,
+    title: plan.title,
+    yearLabel: plan.yearLabel,
+    currencyLabel: plan.currencyLabel,
+    activityCount: Array.isArray(plan.activities) ? plan.activities.length : 0,
+    role: membership.role,
+    status: membership.status,
+    effectivePermissions: resolveMembershipPermissions(membership, plan.defaultMemberPermissions),
+    ...(isAdmin ? { inviteCode: plan.inviteCode } : {}),
+  };
+}
+
+export function formatPlanForMember(plan, membership) {
+  const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
+  const { inviteCode, defaultMemberPermissions, ...rest } = plan;
+  return {
+    ...rest,
+    role: membership.role,
+    ...(isAdmin ? { inviteCode, defaultMemberPermissions } : {}),
+  };
+}
+
+export function formatPlanMember(membership, user, plan) {
+  return {
+    telegramId: membership.userId,
+    firstName: user?.firstName || 'User',
+    lastName: user?.lastName || '',
+    username: user?.username || '',
+    photoUrl: user?.photoUrl || '',
+    role: membership.role,
+    status: membership.status,
+    customPermissions: Array.isArray(membership.customPermissions)
+      ? sanitizeUserPermissions(membership.customPermissions)
+      : null,
+    effectivePermissions: resolveMembershipPermissions(membership, plan.defaultMemberPermissions),
+    requestedAt: membership.requestedAt,
+    approvedAt: membership.approvedAt,
+  };
+}
+
+export function countPendingForUserPlans(db, userId) {
+  const adminPlanIds = new Set(
+    db.memberships
+      .filter((m) => m.userId === userId && m.status === 'approved' && (m.role === 'owner' || m.role === 'admin'))
+      .map((m) => m.planId)
+  );
+  const byPlan = {};
+  for (const m of db.memberships) {
+    if (m.status === 'pending' && adminPlanIds.has(m.planId)) {
+      byPlan[m.planId] = (byPlan[m.planId] || 0) + 1;
+    }
+  }
+  return byPlan;
 }

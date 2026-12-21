@@ -1,10 +1,10 @@
 export type Language = 'om' | 'en';
 
-export type UserRole = 'superadmin' | 'admin' | 'user';
+export type PlanRole = 'owner' | 'admin' | 'member';
 
-export type ApprovalStatus = 'pending' | 'approved' | 'blocked';
+export type MemberStatus = 'pending' | 'approved' | 'blocked';
 
-export type WorkspaceMode = 'own' | 'shared';
+export type CreatorStatus = 'none' | 'pending' | 'approved' | 'revoked';
 
 export type PermissionKey =
   | 'view_overview'
@@ -59,16 +59,51 @@ export interface AuthUser {
   lastName: string;
   username: string;
   photoUrl: string;
-  role: UserRole;
-  approvalStatus: ApprovalStatus;
-  workspaceMode: WorkspaceMode;
-  customPermissions: PermissionKey[] | null;
-  effectivePermissions: PermissionKey[];
+  isSuperadmin: boolean;
+  creatorStatus: CreatorStatus;
   isDevAccount?: boolean;
   createdAt: string;
   lastLoginAt: string;
-  requestedAt?: string;
-  approvedAt?: string | null;
+  creatorRequestedAt?: string | null;
+  creatorApprovedAt?: string | null;
+  ownedPlansCount?: number;
+}
+
+export interface PlanSummary {
+  id: string;
+  teamName: string;
+  organization: string;
+  title: string;
+  yearLabel: string;
+  currencyLabel: string;
+  activityCount: number;
+  role: PlanRole;
+  status: MemberStatus;
+  effectivePermissions: PermissionKey[];
+  inviteCode?: string;
+}
+
+export interface JoinRequestItem {
+  planId: string;
+  teamName: string;
+  organization: string;
+  yearLabel: string;
+  status: MemberStatus;
+  requestedAt: string;
+}
+
+export interface PlanMember {
+  telegramId: string;
+  firstName: string;
+  lastName: string;
+  username: string;
+  photoUrl: string;
+  role: PlanRole;
+  status: MemberStatus;
+  customPermissions: PermissionKey[] | null;
+  effectivePermissions: PermissionKey[];
+  requestedAt: string;
+  approvedAt: string | null;
 }
 
 export interface AuthConfig {
@@ -76,14 +111,24 @@ export interface AuthConfig {
   telegramWebAppVerifyEnabled: boolean;
   botUsername: string | null;
   devLoginEnabled: boolean;
-  requireApproval: boolean;
+  storageConfigured: boolean;
   allPermissions: PermissionKey[];
+  adminOnlyPermissions: PermissionKey[];
+  userConfigurablePermissions: PermissionKey[];
 }
 
 export interface PlanMetaPatch {
   title?: string;
   organization?: string;
   teamName?: string;
+  yearLabel?: string;
+  currencyLabel?: string;
+}
+
+export interface CreatePlanInput {
+  teamName: string;
+  organization?: string;
+  title?: string;
   yearLabel?: string;
   currencyLabel?: string;
 }
@@ -114,11 +159,6 @@ export interface PlanActivity {
   titleEn?: string;
   quantity: number;
   completedCount: number;
-  /**
-   * Planned cost in Ethiopian Birr (Qarshii).
-   * `0` means explicitly free / zero cost.
-   * `null` means blank / budget not yet determined (TBD).
-   */
   plannedCost: number | null;
   actualCost: number | null;
   category: ActivityCategory;
@@ -127,6 +167,7 @@ export interface PlanActivity {
 }
 
 export interface PlanDocument {
+  id?: string;
   version: number;
   title: string;
   organization: string;
@@ -136,6 +177,9 @@ export interface PlanDocument {
   currencyLabel: string;
   updatedAt: string;
   activities: PlanActivity[];
+  role?: PlanRole;
+  inviteCode?: string;
+  defaultMemberPermissions?: PermissionKey[];
 }
 
 export type TabId = 'overview' | 'activities' | 'budget' | 'share' | 'admin';

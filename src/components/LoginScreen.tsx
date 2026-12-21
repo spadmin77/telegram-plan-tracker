@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { AlertCircle, Clock, Moon, RefreshCw, Shield, Sun, User, UserCheck } from 'lucide-react';
-import type { AuthConfig, Language, TelegramWidgetUser, UserRole } from '../types';
+import { AlertCircle, Moon, RefreshCw, Shield, Sun, User, UserCheck } from 'lucide-react';
+import type { AuthConfig, Language, TelegramWidgetUser } from '../types';
 import type { Strings } from '../lib/i18n';
 
 interface Props {
@@ -14,7 +14,7 @@ interface Props {
   onLanguageChange: (lang: Language) => void;
   onToggleTheme: () => void;
   onWidgetAuth: (data: TelegramWidgetUser) => void;
-  onDevLogin: (role: UserRole | 'pending') => void;
+  onDevLogin: (role: 'superadmin' | 'creator' | 'guest') => void;
   onRetry: () => void;
 }
 
@@ -172,35 +172,26 @@ export function LoginScreen({
                 disabled={signingIn}
                 onClick={() => onDevLogin('superadmin')}
               >
-                <Shield size={17} aria-hidden="true" />
-                <span>{t.auth.devSignInAs(t.roles.superadmin)}</span>
+                <Shield size={16} aria-hidden="true" />
+                <span>{t.auth.devSignInAs(t.auth.devOwner)}</span>
               </button>
               <button
                 type="button"
                 className="role-login-btn role-admin"
                 disabled={signingIn}
-                onClick={() => onDevLogin('admin')}
+                onClick={() => onDevLogin('creator')}
               >
-                <UserCheck size={17} aria-hidden="true" />
-                <span>{t.auth.devSignInAs(t.roles.admin)}</span>
+                <UserCheck size={16} aria-hidden="true" />
+                <span>{t.auth.devSignInAs(t.auth.devCreator)}</span>
               </button>
               <button
                 type="button"
                 className="role-login-btn role-user"
                 disabled={signingIn}
-                onClick={() => onDevLogin('user')}
+                onClick={() => onDevLogin('guest')}
               >
-                <User size={17} aria-hidden="true" />
-                <span>{t.auth.devSignInAs(t.roles.user)}</span>
-              </button>
-              <button
-                type="button"
-                className="role-login-btn"
-                disabled={signingIn}
-                onClick={() => onDevLogin('pending')}
-              >
-                <Clock size={16} aria-hidden="true" />
-                <span>{t.auth.pendingGuest}</span>
+                <User size={16} aria-hidden="true" />
+                <span>{t.auth.devSignInAs(t.auth.devUser)}</span>
               </button>
             </div>
           </section>

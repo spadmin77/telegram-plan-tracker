@@ -1,4 +1,4 @@
-import type { ActivityCategory, Language, PermissionKey, UserRole } from '../types';
+import type { ActivityCategory, Language, PermissionKey, PlanRole } from '../types';
 
 export interface Strings {
   tabs: {
@@ -140,7 +140,7 @@ export interface Strings {
   };
   markSessionDone: string;
   undoSession: string;
-  roles: Record<UserRole, string>;
+  roles: Record<PlanRole, string>;
   permissions: Record<PermissionKey, string>;
   auth: {
     loginTitle: string;
@@ -160,18 +160,48 @@ export interface Strings {
     devModeTitle: string;
     devModeDesc: string;
     devSignInAs: (role: string) => string;
+    devOwner: string;
+    devCreator: string;
+    devUser: string;
     readOnlyHint: string;
     serverUnreachable: string;
-    pendingTitle: string;
-    pendingDesc: string;
-    blockedTitle: string;
-    blockedDesc: string;
     checkStatus: string;
-    notifyAdmin: string;
     requestSent: string;
     requestCooldown: string;
     telegramIdLabel: string;
-    pendingGuest: string;
+    superadminBadge: string;
+    creatorApproved: string;
+    creatorPending: string;
+    creatorRevoked: string;
+  };
+  hub: {
+    title: string;
+    subtitle: string;
+    joinTitle: string;
+    joinDesc: string;
+    invitePlaceholder: string;
+    joinBtn: string;
+    joining: string;
+    joinSuccess: (team: string) => string;
+    joinApproved: (team: string) => string;
+    ownTitle: string;
+    requestCreatorDesc: string;
+    requestCreatorBtn: string;
+    creatorPendingTitle: string;
+    creatorPendingDesc: string;
+    creatorRevokedTitle: string;
+    creatorRevokedDesc: string;
+    createPlanBtn: string;
+    createPlanTitle: string;
+    createPlanSubtitle: string;
+    planNameRequired: string;
+    requestsTitle: string;
+    switchPlanTitle: string;
+    yourPlans: string;
+    activitiesCount: (n: number) => string;
+    pendingJoinCount: (n: number) => string;
+    activePlanBadge: string;
+    pingOwner: string;
   };
   planMeta: {
     editTitle: string;
@@ -189,40 +219,45 @@ export interface Strings {
   adminTab: {
     title: string;
     subtitle: string;
-    defaultsTitle: string;
-    defaultsDesc: string;
     allowAll: string;
     readOnly: string;
     revokeAll: string;
-    usersTitle: string;
-    emptyUsers: string;
+    membersTitle: string;
+    emptyMembers: string;
     roleLabel: string;
-    usingDefaults: string;
-    customAccess: string;
     resetToDefaults: string;
     fullAccessAuto: string;
-    superadminOnlyRole: string;
+    ownerOnlyRole: string;
     saved: string;
-    totalUsers: string;
-    adminsCount: string;
-    standardUsers: string;
     youBadge: string;
     featureCol: string;
-    userCol: string;
+    memberCol: string;
     adminCol: string;
-    superCol: string;
+    ownerCol: string;
     adminOnlyTag: string;
-    requireApproval: string;
     pendingBadge: string;
     approvedBadge: string;
     blockedBadge: string;
-    approveOwn: string;
-    approveShared: string;
-    blockUser: string;
-    workspaceLabel: string;
-    ownPlan: string;
-    sharedPlan: string;
-    pendingSection: string;
+    approveMember: string;
+    rejectMember: string;
+    pendingJoinTitle: string;
+    inviteTitle: string;
+    inviteCodeLabel: string;
+    copyCode: string;
+    copyLink: string;
+    rotateCode: string;
+    inviteRotated: string;
+    inviteCopied: string;
+    platformCreatorsTitle: string;
+    platformCreatorsSubtitle: string;
+    approveCreator: string;
+    revokeCreator: string;
+    plansOwned: (n: number) => string;
+    creatorNoneBadge: string;
+    creatorPendingBadge: string;
+    creatorApprovedBadge: string;
+    creatorRevokedBadge: string;
+    appOwnerBadge: string;
   };
 }
 
@@ -377,9 +412,9 @@ export const STRINGS: Record<Language, Strings> = {
     markSessionDone: 'Raawwatame (+1)',
     undoSession: 'Hir’isi (-1)',
     roles: {
-      superadmin: 'Superadmin',
+      owner: 'Abbaa',
       admin: 'Admin',
-      user: 'Fayyadamaa',
+      member: 'Miseensa',
     },
     permissions: {
       view_overview: 'Cuunfaa ilaaluu',
@@ -409,22 +444,52 @@ export const STRINGS: Record<Language, Strings> = {
       accessSummary: 'Hayyama amaloota (Features)',
       allFeaturesEnabled: 'Gaheen kun amaloota hunda ni argata.',
       noFeaturesAssigned: 'Hayyamni hin kennamne',
-      noFeaturesDesc: 'Admin ykn Superadmin hayyama amalaa akka isiniif banu gaafadhaa.',
+      noFeaturesDesc: 'Abbaa karooraa ykn admin hayyama amalaa akka isiniif banu gaafadhaa.',
       devModeTitle: 'Yaalii Naannoo (Local Dev Mode)',
       devModeDesc: 'BOT_TOKEN waan hin jirreef gaheewwan hunda yaaluuf qofa kan qophaa’e.',
       devSignInAs: (role) => `Akka ${role} seeni`,
+      devOwner: 'Abbaa Appii (Owner)',
+      devCreator: 'Uumaa Karooraa',
+      devUser: 'Fayyadamaa Haaraa',
       readOnlyHint: 'Ilaaluuf qofa',
       serverUnreachable: 'Sarvarichi hin argamne. Maaloo `npm run server` jalqabsiisaa.',
-      pendingTitle: 'Hayyama Eegaa Jira',
-      pendingDesc: 'Erga admin bot Telegramiin hayyamee booda appii kana fayyadamuu dandeessu.',
-      blockedTitle: 'Itti Fayyadamni Cufameera',
-      blockedDesc: 'Bulchaan akkaawuntii keessan cufeera. Yoo gaaffii qabaattan abbaa bot qunnamaa.',
       checkStatus: 'Haala ilaali',
-      notifyAdmin: 'Irra deebi’ii gaafadhu',
-      requestSent: 'Gaaffiin gara adminitti ergameera.',
+      requestSent: 'Gaaffiin gara abbaa appiitti ergameera.',
       requestCooldown: 'Gaaffiin dhiheenya ergameera.',
       telegramIdLabel: 'Telegram ID',
-      pendingGuest: 'Fayyadamaa Haaraa (Pending)',
+      superadminBadge: 'Abbaa Appii',
+      creatorApproved: 'Uumaa Karooraa',
+      creatorPending: 'Eeyyama Eegaa',
+      creatorRevoked: 'Uumuun Cufame',
+    },
+    hub: {
+      title: 'Karoora Keessan Jalqabaa',
+      subtitle: 'Koodii afeerraatiin karooratti makamaa ykn karoora mataa keessanii uumaa.',
+      joinTitle: 'Koodii Afeerraatiin Makami',
+      joinDesc: 'Abbaan karooraa erga mirkaneessee booda banama.',
+      invitePlaceholder: 'Fkn: K7M9-P2QX',
+      joinBtn: 'Gaafadhu',
+      joining: 'Ergaa jira...',
+      joinSuccess: (team) => `Gaaffiin "${team}" ergameera.`,
+      joinApproved: (team) => `Gara "${team}" makamteetta!`,
+      ownTitle: 'Karoora Mataa Keessanii',
+      requestCreatorDesc: 'Karoora uumuuf abbaa appii irraa hayyama yeroo tokkoo gaafadhaa.',
+      requestCreatorBtn: 'Karoora Uumuuf Gaafadhu',
+      creatorPendingTitle: 'Hayyama Eegaa Jira',
+      creatorPendingDesc: 'Erga abbaan appii mirkaneessee booda karoora hedduu uumuu dandeessu.',
+      creatorRevokedTitle: 'Hayyamni Uumuu Cufameera',
+      creatorRevokedDesc: 'Abbaan appii karoora haaraa uumuu cufeera. Koodii afeerraatiin garuu makamuu dandeessu.',
+      createPlanBtn: 'Karoora Haaraa Uumi',
+      createPlanTitle: 'Karoora Haaraa',
+      createPlanSubtitle: 'Karoorri duwwaa ta’ee jalqaba; hojii dabalaa ykn template galchaa.',
+      planNameRequired: 'Maaloo maqaa garee ykn karooraa galchi.',
+      requestsTitle: 'Gaaffiiwwan Koo',
+      switchPlanTitle: 'Karoora Jijjiiri',
+      yourPlans: 'Karoora Kee',
+      activitiesCount: (n) => `Hojii ${n}`,
+      pendingJoinCount: (n) => `${n} eegaa`,
+      activePlanBadge: 'Kan ammaa',
+      pingOwner: 'Irra deebi’ii gaafadhu',
     },
     planMeta: {
       editTitle: 'Odeeffannoo Karooraa',
@@ -441,41 +506,46 @@ export const STRINGS: Record<Language, Strings> = {
     },
     adminTab: {
       title: 'Permission Matrix',
-      subtitle: 'Gahee fi hayyama amaloota to’adhaa.',
-      defaultsTitle: 'Hayyama Idilee',
-      defaultsDesc: '',
+      subtitle: 'Miseensotaa fi hayyama karoora kanaa to’adhaa.',
       allowAll: 'Hunda',
       readOnly: 'Ilaaluu',
       revokeAll: 'Cufi',
-      usersTitle: 'Fayyadamtoota',
-      emptyUsers: 'Fayyadamaan hin jiru.',
+      membersTitle: 'Miseensota Karooraa',
+      emptyMembers: 'Miseensi hin jiru.',
       roleLabel: 'Gahee',
-      usingDefaults: 'Idilee',
-      customAccess: 'Addaa',
       resetToDefaults: 'Idilee',
       fullAccessAuto: 'Amaloota hunda ni argata.',
-      superadminOnlyRole: 'Superadmin qofa.',
+      ownerOnlyRole: 'Abbaa karooraa qofa.',
       saved: 'Hayyamni olkaa’ameera',
-      totalUsers: 'Fayyadamtoota',
-      adminsCount: 'Adminoota',
-      standardUsers: 'Idilee',
       youBadge: 'Isin',
       featureCol: 'Amala',
-      userCol: 'User',
+      memberCol: 'Mis',
       adminCol: 'Adm',
-      superCol: 'Sup',
+      ownerCol: 'Abb',
       adminOnlyTag: 'Admin qofa',
-      requireApproval: 'Hayyama Bot barbaachisa',
       pendingBadge: 'Eegaa jira',
       approvedBadge: 'Hayyamameera',
       blockedBadge: 'Cufameera',
-      approveOwn: 'Dhuunfaa',
-      approveShared: 'Waloo',
-      blockUser: 'Cufi',
-      workspaceLabel: 'Bakka hojii',
-      ownPlan: 'Karoora dhuunfaa',
-      sharedPlan: 'Karoora waloo',
-      pendingSection: 'Gaaffii Hayyamaa',
+      approveMember: 'Hayyami',
+      rejectMember: 'Cufi',
+      pendingJoinTitle: 'Gaaffii Makamuu',
+      inviteTitle: 'Koodii Afeerraa',
+      inviteCodeLabel: 'Koodii',
+      copyCode: 'Koodii',
+      copyLink: 'Link',
+      rotateCode: 'Jijjiiri',
+      inviteRotated: 'Koodiin haaraan uumameera.',
+      inviteCopied: 'Garagalfameera!',
+      platformCreatorsTitle: 'Uumtoota Karooraa (App Owner)',
+      platformCreatorsSubtitle: 'Namoota karoora uumuu danda’an hayyamaa ykn cufaa.',
+      approveCreator: 'Hayyami',
+      revokeCreator: 'Cufi',
+      plansOwned: (n) => `Karoora ${n}`,
+      creatorNoneBadge: 'Miseensa',
+      creatorPendingBadge: 'Gaaffii Uumuu',
+      creatorApprovedBadge: 'Uumaa',
+      creatorRevokedBadge: 'Cufame',
+      appOwnerBadge: 'Owner',
     },
   },
   en: {
@@ -628,9 +698,9 @@ export const STRINGS: Record<Language, Strings> = {
     markSessionDone: 'Mark done (+1)',
     undoSession: 'Undo (-1)',
     roles: {
-      superadmin: 'Superadmin',
+      owner: 'Owner',
       admin: 'Admin',
-      user: 'User',
+      member: 'Member',
     },
     permissions: {
       view_overview: 'View overview',
@@ -660,22 +730,52 @@ export const STRINGS: Record<Language, Strings> = {
       accessSummary: 'Feature access',
       allFeaturesEnabled: 'This role automatically has access to all features.',
       noFeaturesAssigned: 'No features enabled yet',
-      noFeaturesDesc: 'Ask an admin or superadmin to enable features for your account.',
+      noFeaturesDesc: 'Ask the plan owner or an admin to enable features for your account.',
       devModeTitle: 'Local Dev Mode',
       devModeDesc: 'Enabled only because BOT_TOKEN is unset and ALLOW_DEV_LOGIN=true.',
       devSignInAs: (role) => `Sign in as ${role}`,
+      devOwner: 'App Owner (Superadmin)',
+      devCreator: 'Plan Creator',
+      devUser: 'New User',
       readOnlyHint: 'View only',
       serverUnreachable: 'Cannot reach the backend server. Start it with `npm run server`.',
-      pendingTitle: 'Waiting for Approval',
-      pendingDesc: 'Once the owner allows your account through the Telegram bot, you can open your plan.',
-      blockedTitle: 'Access Disabled',
-      blockedDesc: 'Your account has been blocked by an administrator.',
-      checkStatus: 'Check status',
-      notifyAdmin: 'Ping admin',
-      requestSent: 'Approval request sent.',
+      checkStatus: 'Refresh',
+      requestSent: 'Request sent to the app owner.',
       requestCooldown: 'Already notified recently.',
       telegramIdLabel: 'Telegram ID',
-      pendingGuest: 'New User (Pending)',
+      superadminBadge: 'App Owner',
+      creatorApproved: 'Plan Creator',
+      creatorPending: 'Creator Pending',
+      creatorRevoked: 'Creator Revoked',
+    },
+    hub: {
+      title: 'Get Started',
+      subtitle: 'Join a plan with an invite code or create your own.',
+      joinTitle: 'Join with Invite Code',
+      joinDesc: 'The plan creator or admin must approve your request.',
+      invitePlaceholder: 'e.g. K7M9-P2QX',
+      joinBtn: 'Request',
+      joining: 'Sending...',
+      joinSuccess: (team) => `Join request sent for "${team}".`,
+      joinApproved: (team) => `You already joined "${team}"!`,
+      ownTitle: 'Create Your Own Plan',
+      requestCreatorDesc: 'Request one-time approval from the app owner to create plans.',
+      requestCreatorBtn: 'Request to Create a Plan',
+      creatorPendingTitle: 'Creator Approval Pending',
+      creatorPendingDesc: 'Once the app owner approves you, you can create multiple plans.',
+      creatorRevokedTitle: 'Creator Access Revoked',
+      creatorRevokedDesc: 'You cannot create new plans, but you can still join plans by invite code.',
+      createPlanBtn: 'Create New Plan',
+      createPlanTitle: 'Create New Plan',
+      createPlanSubtitle: 'Starts blank — add activities or import from the template.',
+      planNameRequired: 'Please enter a team or plan name.',
+      requestsTitle: 'My Requests',
+      switchPlanTitle: 'Switch Plan',
+      yourPlans: 'Your Plans',
+      activitiesCount: (n) => `${n} items`,
+      pendingJoinCount: (n) => `${n} pending`,
+      activePlanBadge: 'Active',
+      pingOwner: 'Ping owner',
     },
     planMeta: {
       editTitle: 'Plan Settings',
@@ -692,41 +792,46 @@ export const STRINGS: Record<Language, Strings> = {
     },
     adminTab: {
       title: 'Permission Matrix',
-      subtitle: 'Manage roles and feature access.',
-      defaultsTitle: 'Default User Access',
-      defaultsDesc: '',
+      subtitle: 'Manage members and feature access for this plan.',
       allowAll: 'Allow all',
       readOnly: 'View only',
       revokeAll: 'Revoke all',
-      usersTitle: 'Users',
-      emptyUsers: 'No users signed in yet.',
+      membersTitle: 'Plan Members',
+      emptyMembers: 'No members in this plan yet.',
       roleLabel: 'Role',
-      usingDefaults: 'Default',
-      customAccess: 'Custom',
       resetToDefaults: 'Defaults',
       fullAccessAuto: 'Full access enabled automatically.',
-      superadminOnlyRole: 'Superadmin only.',
+      ownerOnlyRole: 'Plan owner only.',
       saved: 'Permissions updated',
-      totalUsers: 'Users',
-      adminsCount: 'Admins',
-      standardUsers: 'Members',
       youBadge: 'You',
       featureCol: 'Feature',
-      userCol: 'User',
+      memberCol: 'Mem',
       adminCol: 'Adm',
-      superCol: 'Sup',
+      ownerCol: 'Own',
       adminOnlyTag: 'Admin only',
-      requireApproval: 'Require bot approval',
       pendingBadge: 'Pending',
       approvedBadge: 'Approved',
       blockedBadge: 'Blocked',
-      approveOwn: 'Own Plan',
-      approveShared: 'Shared',
-      blockUser: 'Block',
-      workspaceLabel: 'Workspace',
-      ownPlan: 'Own Plan',
-      sharedPlan: 'Shared Plan',
-      pendingSection: 'Pending Requests',
+      approveMember: 'Approve',
+      rejectMember: 'Reject',
+      pendingJoinTitle: 'Join Requests',
+      inviteTitle: 'Invite Code & Link',
+      inviteCodeLabel: 'Code',
+      copyCode: 'Code',
+      copyLink: 'Link',
+      rotateCode: 'Rotate',
+      inviteRotated: 'Invite code rotated.',
+      inviteCopied: 'Copied!',
+      platformCreatorsTitle: 'Plan Creators (App Owner)',
+      platformCreatorsSubtitle: 'Approve or revoke who can create plans globally.',
+      approveCreator: 'Approve',
+      revokeCreator: 'Revoke',
+      plansOwned: (n) => `${n} plans`,
+      creatorNoneBadge: 'Member',
+      creatorPendingBadge: 'Pending',
+      creatorApprovedBadge: 'Creator',
+      creatorRevokedBadge: 'Revoked',
+      appOwnerBadge: 'Owner',
     },
   },
 };
