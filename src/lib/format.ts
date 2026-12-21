@@ -1,0 +1,134 @@
+import type { ActivityCategory, Language, PlanActivity, PlanDocument } from '../types';
+
+export function formatMoney(value: number): string {
+  return new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 0,
+  }).format(Math.round(value));
+}
+
+export function getUserInitials(firstName: string, lastName?: string): string {
+  const f = (firstName.match(/[A-Za-z0-9]/) || [''])[0];
+  const l = ((lastName || '').match(/[A-Za-z0-9]/) || [''])[0];
+  return (f + l).toUpperCase() || 'TG';
+}
+
+export function formatPercent(part: number, total: number): string {
+  if (total <= 0) return '0%';
+  const pct = (part / total) * 100;
+  if (pct > 0 && pct < 1) return '<1%';
+  return `${pct.toFixed(pct % 1 === 0 ? 0 : 1)}%`;
+}
+
+export interface PlanStats {
+  activityCount: number;
+  totalQuantity: number;
+  completedSessions: number;
+  completedActivities: number;
+  totalPlannedBudget: number;
+  totalActualSpent: number;
+  hasAnyActual: boolean;
+  budgetedCount: number;
+  freeCount: number;
+  tbdCount: number;
+  completionPercent: number;
+}
+
+export function computePlanStats(activities: PlanActivity[]): PlanStats {
+  let totalQuantity = 0;
+  let completedSessions = 0;
+  let completedActivities = 0;
+  let totalPlannedBudget = 0;
+  let totalActualSpent = 0;
+  let hasAnyActual = false;
+  let budgetedCount = 0;
+  let freeCount = 0;
+  let tbdCount = 0;
+
+  for (const item of activities) {
+    const qty = Math.max(0, Number(item.quantity) || 0);
+    const done = Math.min(qty, Math.max(0, Number(item.completedCount) || 0));
+    totalQuantity += qty;
+    completedSessions += done;
+    if (qty > 0 && done >= qty) completedActivities += 1;
+
+    if (item.plannedCost === null) {
+      tbdCount += 1;
+    } else if (item.plannedCost === 0) {
+      freeCount += 1;
+    } else {
+      budgetedCount += 1;
+      totalPlannedBudget += item.plannedCost;
+    }
+
+    if (item.actualCost !== null && !Number.isNaN(item.actualCost)) {
+      hasAnyActual = true;
+      totalActualSpent += item.actualCost;
+    }
+  }
+
+  return {
+    activityCount: activities.length,
+    totalQuantity,
+    completedSessions,
+    completedActivities,
+    totalPlannedBudget,
+    totalActualSpent,
+    hasAnyActual,
+    budgetedCount,
+    freeCount,
+    tbdCount,
+    completionPercent: totalQuantity > 0 ? Math.round((completedSessions / totalQuantity) * 100) : 0,
+  };
+}
+
+export function guessCategory(title: string): ActivityCategory {
+  const lower = title.toLowerCase();
+  if (lower.includes('dilbata') || lower.includes('tajaajila') || lower.includes('faarf')) return 'worship';
+  if (lower.includes('sooma') || lower.includes('kadhata') || lower.includes('kadhanna') || lower.includes('bulmaata')) return 'prayer';
+  if (lower.includes('leenjii') || lower.includes('barnoota') || lower.includes('train')) return 'training';
+  if (lower.includes('video') || lower.includes('clip') || lower.includes('media') || lower.includes('audio')) return 'media';
+  if (lower.includes('gargaarsa') || lower.includes('qalleey') || lower.includes('charity') || lower.includes('help')) return 'charity';
+  if (lower.includes('tokkumma') || lower.includes('fellowship') || lower.includes('wali wajjin')) return 'fellowship';
+  return 'other';
+}
+
+export function buildTelegramSummaryText(plan: PlanDocument, lang: Language): string {
+  const stats = computePlanStats(plan.activities);
+  const lines: string[] = [];
+
+  lines.push(plan.title);
+  lines.push('─────────────────────');
+
+  const sorted = [...plan.activities].sort((a, b) => a.order - b.order);
+  for (const item of sorted) {
+    const costLabel =
+      item.plannedCost === null
+        ? lang === 'om'
+          ? 'Hin murtoofne'
+          : 'TBD'
+        : item.plannedCost === 0
+          ? lang === 'om'
+            ? '0 Qarshii (Bilisaa)'
+            : '0 Br (Free)'
+          : `${formatMoney(item.plannedCost)} ${lang === 'om' ? 'Qarshii' : 'Br'}`;
+    const progressSuffix =
+      item.completedCount > 0 ? ` [${item.completedCount}/${item.quantity}]` : '';
+    lines.push(`${item.order}. ${item.title} (${item.quantity}x) — ${costLabel}${progressSuffix}`);
+  }
+
+  lines.push('─────────────────────');
+  lines.push(
+    `${lang === 'om' ? 'Baasii Waliigalaa' : 'Total Budget'}: ${formatMoney(stats.totalPlannedBudget)} ${lang === 'om' ? 'Qarshii' : 'Br'}`
+  );
+  lines.push(
+    `${lang === 'om' ? "Baay'ina Waliigalaa" : 'Total Sessions'}: ${stats.totalQuantity} (${lang === 'om' ? 'Raawwatame' : 'Done'}: ${stats.completedSessions})`
+  );
+  if (stats.tbdCount > 0) {
+    lines.push(
+      lang === 'om'
+        ? `Hubachiisa: Hojiiwwan ${stats.tbdCount} baasiin isaanii hin murtoofne.`
+        : `Note: ${stats.tbdCount} item(s) still need cost estimates.`
+    );
+  }
+  return lines.join('\n');
+}

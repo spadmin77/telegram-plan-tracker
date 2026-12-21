@@ -1,0 +1,21 @@
+# Dependencies & build output
+node_modules
+dist
+dist-ssr
+*.local
+
+# Runtime server database
+server/data
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# Local spreadsheet source
+*.xlsx
+*.xls
+
+# Editor / OS
+.DS_Store
+Thumbs.db
