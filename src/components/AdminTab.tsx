@@ -13,13 +13,17 @@ import {
 } from 'lucide-react';
 import { getUserInitials } from '../lib/format';
 import {
+  ADMIN_ONLY_PERMISSIONS,
   ALL_PERMISSIONS,
+  USER_CONFIGURABLE_PERMISSIONS,
   type ApprovalStatus,
   type AuthUser,
   type PermissionKey,
   type UserRole,
   type WorkspaceMode,
 } from '../types';
+
+const ADMIN_ONLY_SET = new Set<PermissionKey>(ADMIN_ONLY_PERMISSIONS);
 import type { Strings } from '../lib/i18n';
 
 const VIEW_ONLY_PRESET: PermissionKey[] = [
@@ -189,7 +193,8 @@ export function AdminTab({
             <h2 className="card-title">{t.adminTab.title}</h2>
           </div>
           <span className="badge badge-accent tabular">
-            {defaultUserPermissions.length}/{ALL_PERMISSIONS.length}
+            {defaultUserPermissions.filter((p) => !ADMIN_ONLY_SET.has(p)).length}/
+            {USER_CONFIGURABLE_PERMISSIONS.length}
           </span>
         </div>
 
@@ -218,7 +223,9 @@ export function AdminTab({
             className="preset-btn primary"
             disabled={busyKey !== null}
             onClick={() =>
-              void runBusy('def-all', () => onUpdateDefaultPermissions([...ALL_PERMISSIONS]))
+              void runBusy('def-all', () =>
+                onUpdateDefaultPermissions([...USER_CONFIGURABLE_PERMISSIONS])
+              )
             }
           >
             {t.adminTab.allowAll}
@@ -255,22 +262,34 @@ export function AdminTab({
             </thead>
             <tbody>
               {ALL_PERMISSIONS.map((perm) => {
-                const checked = defaultSet.has(perm);
+                const isAdminOnly = ADMIN_ONLY_SET.has(perm);
+                const checked = !isAdminOnly && defaultSet.has(perm);
                 return (
                   <tr key={perm}>
-                    <td>{t.permissions[perm]}</td>
+                    <td>
+                      {t.permissions[perm]}
+                      {isAdminOnly && (
+                        <span className="matrix-admin-tag"> ({t.adminTab.adminOnlyTag})</span>
+                      )}
+                    </td>
                     <td className="center">
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={checked}
-                        aria-label={`${t.roles.user} — ${t.permissions[perm]}`}
-                        disabled={busyKey !== null}
-                        className={`switch switch-sm ${checked ? 'on' : ''}`}
-                        onClick={() => toggleDefaultPermission(perm)}
-                      >
-                        <span className="switch-thumb" />
-                      </button>
+                      {isAdminOnly ? (
+                        <span className="matrix-dash" aria-label={t.adminTab.adminOnlyTag}>
+                          —
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={checked}
+                          aria-label={`${t.roles.user} — ${t.permissions[perm]}`}
+                          disabled={busyKey !== null}
+                          className={`switch switch-sm ${checked ? 'on' : ''}`}
+                          onClick={() => toggleDefaultPermission(perm)}
+                        >
+                          <span className="switch-thumb" />
+                        </button>
+                      )}
                     </td>
                     <td className="center">
                       <span className="matrix-check" aria-label={t.adminTab.allowAll}>
@@ -436,7 +455,9 @@ export function AdminTab({
                               disabled={busyKey !== null}
                               onClick={() =>
                                 void runBusy(`u-all-${u.telegramId}`, () =>
-                                  onUpdateUserPermissions(u.telegramId, [...ALL_PERMISSIONS])
+                                  onUpdateUserPermissions(u.telegramId, [
+                                    ...USER_CONFIGURABLE_PERMISSIONS,
+                                  ])
                                 )
                               }
                             >
@@ -472,7 +493,7 @@ export function AdminTab({
                           </div>
 
                           <div className="perm-toggle-list">
-                            {ALL_PERMISSIONS.map((perm) => {
+                            {USER_CONFIGURABLE_PERMISSIONS.map((perm) => {
                               const checked = effSet.has(perm);
                               return (
                                 <label key={perm} className="perm-toggle-row compact-perm-row">

@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronRight, FileSpreadsheet, Plus } from 'lucide-react';
+import { AlertCircle, ChevronRight, Download, FileSpreadsheet, Plus, Settings2, Upload } from 'lucide-react';
 import type { Language, PlanActivity, PlanDocument, TabId } from '../types';
 import type { Strings } from '../lib/i18n';
 import { formatMoney, type PlanStats } from '../lib/format';
@@ -13,8 +13,11 @@ interface Props {
   telegramFirstName?: string;
   canViewBudget: boolean;
   canViewActivities: boolean;
-  canCreate: boolean;
+  canManagePlan: boolean;
   onAddActivity: () => void;
+  onEditMeta: () => void;
+  onDownloadTemplate: () => void;
+  onImportClick: () => void;
   onSelectActivity: (activity: PlanActivity) => void;
   onNavigateTab: (tab: TabId, filterTbd?: boolean) => void;
 }
@@ -27,12 +30,16 @@ export function OverviewTab({
   telegramFirstName,
   canViewBudget,
   canViewActivities,
-  canCreate,
+  canManagePlan,
   onAddActivity,
+  onEditMeta,
+  onDownloadTemplate,
+  onImportClick,
   onSelectActivity,
   onNavigateTab,
 }: Props) {
   const ordered = [...plan.activities].sort((a, b) => a.order - b.order);
+  const currency = plan.currencyLabel || t.currencyUnit;
 
   return (
     <>
@@ -40,10 +47,12 @@ export function OverviewTab({
         <span>
           {telegramFirstName ? `${t.greetingPrefix}, ${telegramFirstName}` : plan.teamName}
         </span>
-        <span className="source-pill">
-          <FileSpreadsheet size={12} aria-hidden="true" />
-          {plan.sourceFileName || t.sourceExcel}
-        </span>
+        {plan.sourceFileName && (
+          <span className="source-pill">
+            <FileSpreadsheet size={12} aria-hidden="true" />
+            {plan.sourceFileName}
+          </span>
+        )}
       </div>
 
       <section className="hero-card" aria-label={t.totalBudget}>
@@ -53,12 +62,12 @@ export function OverviewTab({
           </span>
           <span className="tabular">{stats.completionPercent}%</span>
         </div>
-        <p className="hero-org">{plan.organization}</p>
+        {plan.organization && <p className="hero-org">{plan.organization}</p>}
 
         <div className="hero-amount-label">{t.totalBudget}</div>
         <div className="hero-amount-row">
           <span className="hero-amount tabular">{formatMoney(stats.totalPlannedBudget)}</span>
-          <span className="hero-currency">{plan.currencyLabel || t.currencyUnit}</span>
+          <span className="hero-currency">{currency}</span>
         </div>
 
         <div className="hero-progress" aria-label={t.completionRate}>
@@ -116,12 +125,30 @@ export function OverviewTab({
             <FileSpreadsheet size={22} aria-hidden="true" />
           </div>
           <h2 className="empty-title">{t.planMeta.emptyPlanTitle}</h2>
-          <p className="empty-desc">{t.planMeta.emptyPlanDesc}</p>
-          {canCreate && (
-            <button type="button" className="primary-btn" onClick={onAddActivity}>
-              <Plus size={16} aria-hidden="true" />
-              {t.addActivity}
-            </button>
+          <p className="empty-desc">
+            {canManagePlan ? t.planMeta.emptyPlanDesc : t.planMeta.emptyPlanUserDesc}
+          </p>
+          {canManagePlan && (
+            <div className="btn-stack" style={{ maxWidth: 300, margin: '0 auto' }}>
+              <button type="button" className="primary-btn compact-btn" onClick={onAddActivity}>
+                <Plus size={16} aria-hidden="true" />
+                {t.addActivity}
+              </button>
+              <button type="button" className="secondary-btn compact-btn" onClick={onEditMeta}>
+                <Settings2 size={15} aria-hidden="true" />
+                {t.planMeta.editTitle}
+              </button>
+              <div className="btn-row">
+                <button type="button" className="secondary-btn compact-btn" onClick={onDownloadTemplate}>
+                  <Download size={14} aria-hidden="true" />
+                  {t.shareTab.downloadTemplateXlsx}
+                </button>
+                <button type="button" className="secondary-btn compact-btn" onClick={onImportClick}>
+                  <Upload size={14} aria-hidden="true" />
+                  {t.shareTab.importXlsx}
+                </button>
+              </div>
+            </div>
           )}
         </section>
       ) : (

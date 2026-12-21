@@ -1,23 +1,86 @@
-import type { PlanActivity, PlanDocument } from '../types';
-import { EXCEL_HEADERS } from '../data/initialPlan';
+import type { ActivityCategory, PlanActivity, PlanDocument } from '../types';
+import { TEMPLATE_HEADERS } from '../data/initialPlan';
 import { computePlanStats, guessCategory } from './format';
+
+const VALID_CATEGORIES = new Set<ActivityCategory>([
+  'worship',
+  'prayer',
+  'training',
+  'media',
+  'charity',
+  'fellowship',
+  'other',
+]);
+
+const VALID_QUARTERS = new Set<PlanActivity['quarter']>(['', 'Q1', 'Q2', 'Q3', 'Q4']);
+
+function fileSlug(raw: string, fallback: string): string {
+  const cleaned = raw
+    .trim()
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  return cleaned || fallback;
+}
+
+export async function downloadTemplateXlsx(): Promise<void> {
+  const XLSX = await import('xlsx');
+
+  const activitiesRows: (string | number)[][] = [[...TEMPLATE_HEADERS]];
+  const ws = XLSX.utils.aoa_to_sheet(activitiesRows);
+  ws['!cols'] = [
+    { wch: 7 },
+    { wch: 32 },
+    { wch: 11 },
+    { wch: 15 },
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 10 },
+    { wch: 28 },
+  ];
+
+  const guideRows: (string | number)[][] = [
+    ['Column', 'Required', 'Allowed Values / Format', 'Example'],
+    ['No', 'Optional', 'Positive integer row number', 1],
+    ['Activity', 'Yes', 'Short activity title', 'Quarterly Planning Meeting'],
+    ['Quantity', 'Yes', 'Integer >= 1 (sessions / occurrences)', 4],
+    ['Planned Cost', 'Optional', 'Number >= 0, 0 = Free, leave blank = TBD', 5000],
+    ['Completed', 'Optional', 'Integer from 0 up to Quantity', 0],
+    ['Actual Cost', 'Optional', 'Number >= 0 (leave blank if not spent yet)', ''],
+    ['Category', 'Optional', 'worship | prayer | training | media | charity | fellowship | other', 'training'],
+    ['Quarter', 'Optional', 'Q1 | Q2 | Q3 | Q4 (or leave blank)', 'Q1'],
+    ['Notes', 'Optional', 'Any details, dates, or coordinator', 'Main hall'],
+  ];
+  const guideWs = XLSX.utils.aoa_to_sheet(guideRows);
+  guideWs['!cols'] = [{ wch: 15 }, { wch: 11 }, { wch: 52 }, { wch: 28 }];
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Activities');
+  XLSX.utils.book_append_sheet(wb, guideWs, 'Instructions');
+  XLSX.writeFile(wb, 'Plan_Import_Template.xlsx');
+}
+
+export function downloadTemplateCsv(): void {
+  const blob = new Blob(['\uFEFF' + TEMPLATE_HEADERS.join(',') + '\r\n'], {
+    type: 'text/csv;charset=utf-8;',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'Plan_Import_Template.csv';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
 export async function exportPlanToXlsx(plan: PlanDocument): Promise<void> {
   const XLSX = await import('xlsx');
   const sorted = [...plan.activities].sort((a, b) => a.order - b.order);
   const stats = computePlanStats(sorted);
 
-  const rows: (string | number | null)[][] = [
-    [plan.title],
-    [
-      EXCEL_HEADERS.no,
-      EXCEL_HEADERS.activity,
-      EXCEL_HEADERS.quantity,
-      EXCEL_HEADERS.cost,
-      'Raawwatame',
-      'Baasii Dhugaa',
-      'Yaadannoo',
-    ],
+  const rows: (string | number)[][] = [
+    [...TEMPLATE_HEADERS],
     ...sorted.map((item) => [
       item.order,
       item.title,
@@ -25,34 +88,40 @@ export async function exportPlanToXlsx(plan: PlanDocument): Promise<void> {
       item.plannedCost === null ? '' : item.plannedCost,
       item.completedCount,
       item.actualCost === null ? '' : item.actualCost,
+      item.category,
+      item.quarter || '',
       item.notes,
     ]),
     [
       '',
-      EXCEL_HEADERS.total,
+      'Total',
       stats.totalQuantity,
       stats.totalPlannedBudget,
       stats.completedSessions,
       stats.hasAnyActual ? stats.totalActualSpent : '',
       '',
+      '',
+      '',
     ],
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(rows);
-  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }];
   ws['!cols'] = [
-    { wch: 9 },
-    { wch: 36 },
+    { wch: 7 },
+    { wch: 34 },
     { wch: 11 },
-    { wch: 20 },
-    { wch: 13 },
-    { wch: 16 },
+    { wch: 15 },
+    { wch: 12 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 10 },
     { wch: 28 },
   ];
 
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Sheet1');
-  XLSX.writeFile(wb, `Karoora_Beriyaansii_${plan.yearLabel}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, 'Activities');
+  const name = `${fileSlug(plan.teamName, 'Plan')}_${fileSlug(plan.yearLabel, 'Export')}.xlsx`;
+  XLSX.writeFile(wb, name);
 }
 
 export function exportPlanToCsv(plan: PlanDocument): void {
@@ -68,9 +137,7 @@ export function exportPlanToCsv(plan: PlanDocument): void {
   };
 
   const lines = [
-    [EXCEL_HEADERS.no, EXCEL_HEADERS.activity, EXCEL_HEADERS.quantity, EXCEL_HEADERS.cost, 'Raawwatame', 'Baasii Dhugaa', 'Yaadannoo']
-      .map(escapeCsv)
-      .join(','),
+    TEMPLATE_HEADERS.map(escapeCsv).join(','),
     ...sorted.map((item) =>
       [
         item.order,
@@ -79,12 +146,24 @@ export function exportPlanToCsv(plan: PlanDocument): void {
         item.plannedCost === null ? '' : item.plannedCost,
         item.completedCount,
         item.actualCost === null ? '' : item.actualCost,
+        item.category,
+        item.quarter || '',
         item.notes,
       ]
         .map(escapeCsv)
         .join(',')
     ),
-    ['', EXCEL_HEADERS.total, stats.totalQuantity, stats.totalPlannedBudget, stats.completedSessions, stats.hasAnyActual ? stats.totalActualSpent : '', '']
+    [
+      '',
+      'Total',
+      stats.totalQuantity,
+      stats.totalPlannedBudget,
+      stats.completedSessions,
+      stats.hasAnyActual ? stats.totalActualSpent : '',
+      '',
+      '',
+      '',
+    ]
       .map(escapeCsv)
       .join(','),
   ];
@@ -93,7 +172,7 @@ export function exportPlanToCsv(plan: PlanDocument): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `Karoora_Beriyaansii_${plan.yearLabel}.csv`;
+  link.download = `${fileSlug(plan.teamName, 'Plan')}_${fileSlug(plan.yearLabel, 'Export')}.csv`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -116,9 +195,12 @@ export async function importActivitiesFromFile(file: File): Promise<{
   const XLSX = await import('xlsx');
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
-  const firstSheetName = wb.SheetNames[0];
-  if (!firstSheetName) throw new Error('Empty workbook');
-  const ws = wb.Sheets[firstSheetName];
+  const preferredSheet =
+    wb.SheetNames.find((name) => name.toLowerCase() === 'activities') ||
+    wb.SheetNames.find((name) => name.toLowerCase() !== 'instructions') ||
+    wb.SheetNames[0];
+  if (!preferredSheet) throw new Error('Empty workbook');
+  const ws = wb.Sheets[preferredSheet];
   const grid = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
 
   let title: string | undefined;
@@ -127,31 +209,33 @@ export async function importActivitiesFromFile(file: File): Promise<{
   for (let i = 0; i < Math.min(grid.length, 8); i++) {
     const row = grid[i] as unknown[];
     const joined = row.map((c) => String(c || '').trim().toLowerCase()).join(' ');
-    if (!title && i === 0 && joined.length > 10 && !joined.includes('t. lakk')) {
-      const firstNonEmpty = row.find((c) => String(c || '').trim().length > 0);
-      if (firstNonEmpty) title = String(firstNonEmpty).trim();
-    }
     if (
+      joined.includes('activity') ||
+      joined.includes('planned cost') ||
       joined.includes('hojii') ||
       joined.includes('baasii') ||
-      joined.includes('activity') ||
       joined.includes('t. lakk') ||
       joined.includes("baay'ina")
     ) {
       headerRowIdx = i;
       break;
     }
+    if (!title && i === 0 && joined.length > 6) {
+      const firstNonEmpty = row.find((c) => String(c || '').trim().length > 0);
+      if (firstNonEmpty) title = String(firstNonEmpty).trim();
+    }
   }
 
   const startRow = headerRowIdx >= 0 ? headerRowIdx + 1 : 0;
 
-  // Detect column indices from header row (handles merged columns like A, B:D, E, F:G)
   let noCol = 0;
   let titleCol = 1;
   let qtyCol = 2;
   let costCol = 3;
   let doneCol = -1;
   let actualCol = -1;
+  let categoryCol = -1;
+  let quarterCol = -1;
   let notesCol = -1;
 
   if (headerRowIdx >= 0) {
@@ -163,8 +247,10 @@ export async function importActivitiesFromFile(file: File): Promise<{
       else if (h.includes('hojii') || h.includes('activity') || h.includes('task')) titleCol = idx;
       else if (h.includes('baay') || h.includes('qty') || h.includes('quantity') || h.includes('count')) qtyCol = idx;
       else if (h.includes('dhugaa') || h.includes('actual')) actualCol = idx;
-      else if (h.includes('baasii') || h.includes('cost') || h.includes('budget') || h.includes('qarshii')) costCol = idx;
+      else if (h.includes('baasii') || h.includes('cost') || h.includes('budget') || h.includes('planned')) costCol = idx;
       else if (h.includes('raaww') || h.includes('done') || h.includes('completed')) doneCol = idx;
+      else if (h.includes('category') || h.includes('gosa')) categoryCol = idx;
+      else if (h.includes('quarter') || h.includes('kurmaana')) quarterCol = idx;
       else if (h.includes('yaadannoo') || h.includes('note')) notesCol = idx;
     });
   }
@@ -182,23 +268,35 @@ export async function importActivitiesFromFile(file: File): Promise<{
 
     const orderNum = parseNumericCell(row[noCol]);
     const qtyNum = parseNumericCell(row[qtyCol]);
+    const quantity = qtyNum !== null && qtyNum > 0 ? Math.round(qtyNum) : 1;
     const costNum = parseNumericCell(row[costCol]);
     const doneNum = doneCol >= 0 ? parseNumericCell(row[doneCol]) : null;
     const actualNum = actualCol >= 0 ? parseNumericCell(row[actualCol]) : null;
+    const rawCat =
+      categoryCol >= 0 ? String(row[categoryCol] ?? '').trim().toLowerCase() : '';
+    const category: ActivityCategory = VALID_CATEGORIES.has(rawCat as ActivityCategory)
+      ? (rawCat as ActivityCategory)
+      : guessCategory(rawTitle);
+    const rawQuarter =
+      quarterCol >= 0 ? String(row[quarterCol] ?? '').trim().toUpperCase() : '';
+    const quarter: PlanActivity['quarter'] = VALID_QUARTERS.has(
+      rawQuarter as PlanActivity['quarter']
+    )
+      ? (rawQuarter as PlanActivity['quarter'])
+      : '';
     const notesVal = notesCol >= 0 ? String(row[notesCol] ?? '').trim() : '';
 
     activities.push({
       id: `imp-${Date.now()}-${r}`,
       order: orderNum !== null && orderNum > 0 ? Math.round(orderNum) : activities.length + 1,
       title: rawTitle,
-      quantity: qtyNum !== null && qtyNum > 0 ? Math.round(qtyNum) : 1,
-      completedCount:
-        doneNum !== null ? Math.min(Math.round(qtyNum ?? 1), Math.round(doneNum)) : 0,
+      quantity,
+      completedCount: doneNum !== null ? Math.min(quantity, Math.round(doneNum)) : 0,
       plannedCost: costNum,
       actualCost: actualNum,
-      category: guessCategory(rawTitle),
+      category,
       notes: notesVal,
-      quarter: '',
+      quarter,
     });
   }
 

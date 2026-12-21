@@ -2446,3 +2446,15 @@ textarea:focus-visible {
   background: var(--danger-soft);
   color: var(--danger);
 }
+
+.matrix-admin-tag {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.matrix-dash {
+  color: var(--text-muted);
+  font-weight: 700;
+  font-size: 14px;
+}

@@ -52,7 +52,7 @@ export function BudgetTab({ plan, stats, t, canEditBudget, onSelectActivity, onQ
         <div className="hero-amount-label">{t.totalBudget}</div>
         <div className="hero-amount-row">
           <span className="hero-amount tabular">{formatMoney(stats.totalPlannedBudget)}</span>
-          <span className="hero-currency">{t.currencyUnit}</span>
+          <span className="hero-currency">{plan.currencyLabel || t.currencyUnit}</span>
         </div>
         <p className="hero-org" style={{ marginTop: 6, marginBottom: 0 }}>
           {t.budgetTab.summaryNote}

@@ -6,11 +6,10 @@ import {
   DEFAULT_USER_PERMISSIONS,
   SHARED_WORKSPACE_ID,
   createBlankPlan,
-  createInitialPlan,
   isValidApprovalStatus,
   isValidWorkspaceMode,
   resolveEffectivePermissions,
-  sanitizePermissions,
+  sanitizeUserPermissions,
 } from './permissions.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +22,7 @@ const tcpClientCache = new Map();
 export function createEmptyDb() {
   return {
     workspaces: {
-      [SHARED_WORKSPACE_ID]: createInitialPlan(),
+      [SHARED_WORKSPACE_ID]: createBlankPlan(),
     },
     settings: {
       defaultUserPermissions: [...DEFAULT_USER_PERMISSIONS],
@@ -61,15 +60,14 @@ export function normalizeDb(parsed) {
     !workspaces[SHARED_WORKSPACE_ID] ||
     !Array.isArray(workspaces[SHARED_WORKSPACE_ID].activities)
   ) {
-    workspaces[SHARED_WORKSPACE_ID] =
-      parsed.plan && Array.isArray(parsed.plan.activities) ? parsed.plan : createInitialPlan();
+    workspaces[SHARED_WORKSPACE_ID] = createBlankPlan();
   }
 
   return {
     workspaces,
     settings: {
       defaultUserPermissions: Array.isArray(parsed.settings?.defaultUserPermissions)
-        ? sanitizePermissions(parsed.settings.defaultUserPermissions)
+        ? sanitizeUserPermissions(parsed.settings.defaultUserPermissions)
         : [...DEFAULT_USER_PERMISSIONS],
       requireApproval:
         typeof parsed.settings?.requireApproval === 'boolean'
@@ -336,7 +334,7 @@ export function formatPublicUser(user, defaultUserPermissions) {
     approvalStatus,
     workspaceMode,
     customPermissions: Array.isArray(user.customPermissions)
-      ? sanitizePermissions(user.customPermissions)
+      ? sanitizeUserPermissions(user.customPermissions)
       : null,
     effectivePermissions: resolveEffectivePermissions(
       { ...user, approvalStatus, workspaceMode },

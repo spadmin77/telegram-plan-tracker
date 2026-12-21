@@ -109,6 +109,9 @@ export interface Strings {
     exportCsv: string;
     importXlsx: string;
     importDesc: string;
+    downloadTemplateXlsx: string;
+    downloadTemplateCsv: string;
+    templateDownloaded: string;
     importSuccess: (count: number) => string;
     importError: string;
     storageSection: string;
@@ -179,6 +182,7 @@ export interface Strings {
     currency: string;
     emptyPlanTitle: string;
     emptyPlanDesc: string;
+    emptyPlanUserDesc: string;
     workspaceOwn: string;
     workspaceShared: string;
   };
@@ -207,6 +211,7 @@ export interface Strings {
     userCol: string;
     adminCol: string;
     superCol: string;
+    adminOnlyTag: string;
     requireApproval: string;
     pendingBadge: string;
     approvedBadge: string;
@@ -243,7 +248,7 @@ export const STRINGS: Record<Language, Strings> = {
     completionRate: 'Harka dhibbaantaa raawwii',
     tbdBannerTitle: 'Baasiin isaanii hin murtoofne jira',
     tbdBannerDesc: (count) =>
-      `Hojiiwwan ${count} faayila Excel keessatti baasii duwwaa qabu. Gatii tilmaamaa itti guutaa.`,
+      `Hojiiwwan ${count} baasii hin qaban. Gatii tilmaamaa itti guutaa.`,
     reviewTbd: 'Ilaali & guuti',
     budgetBreakdown: 'Qoodinsa Baasii',
     topActivities: 'Hojiiwwan Ijoo',
@@ -339,17 +344,20 @@ export const STRINGS: Record<Language, Strings> = {
       exportXlsx: 'Gara Excel (.xlsx) baasi',
       exportCsv: 'Gara CSV baasi',
       importXlsx: 'Faayila Excel / CSV galchi',
-      importDesc: 'Faayila .xlsx ykn .csv haaromfame fe’uun karoora jijjiiri.',
+      importDesc: 'Template guutame fe’uun hojiiwwan galchi.',
+      downloadTemplateXlsx: 'Template (.xlsx)',
+      downloadTemplateCsv: 'Template (.csv)',
+      templateDownloaded: 'Template buufameera',
       importSuccess: (count) => `Hojiiwwan ${count} faayila irraa galaniiru.`,
       importError: 'Faayila kana dubbisuun hin danda’amne. Bifa isaa mirkaneessi.',
       storageSection: 'Olkaa’umsa Daataa',
       storageTelegram: 'Telegram CloudStorage + LocalStorage irratti olkaa’ama.',
       storageLocal: 'Browser kana keessatti (LocalStorage) olkaa’ama.',
-      resetTitle: 'Gara Excel jalqabaatti deebisi',
-      resetDesc: 'Jijjiiramoota haqee hojiiwwan 7 faayila Karoora bara 2019 beriyaansii.xlsx irraa deebisa.',
-      resetButton: 'Deebisi',
-      confirmReset: 'Karoora gara faayila Excel jalqabaatti deebisuu barbaaddaa? Jijjiiramoonni keessaa ni badu.',
-      resetDone: 'Karoorri jalqabaa deebi’eera.',
+      resetTitle: 'Karoora qulqulleessi',
+      resetDesc: 'Hojiiwwan hunda haqee karoora duwwaatti deebisa.',
+      resetButton: 'Qulqulleessi',
+      confirmReset: 'Hojiiwwan hunda haqee karoora duwwaatti deebisuu barbaaddaa?',
+      resetDone: 'Karoorri duwwaatti deebi’eera.',
       themeLabel: 'Bifa',
       languageLabel: 'Afaan',
     },
@@ -389,7 +397,7 @@ export const STRINGS: Record<Language, Strings> = {
     },
     auth: {
       loginTitle: 'Telegramiin Seeni',
-      loginSubtitle: 'Karoora Waggaa 2019 garee Beriyaansii argachuuf eenyummaa keessan Telegramiin mirkaneessaa.',
+      loginSubtitle: 'Karoora keessan argachuuf eenyummaa keessan Telegramiin mirkaneessaa.',
       telegramHint: 'Telegram Mini App keessaa yoo bantan ofumaan seena.',
       telegramNotConfiguredTitle: 'Telegram Login hin qophoofne',
       telegramNotConfiguredDesc: 'Sirna kana irratti BOT_TOKEN fi BOT_USERNAME galchuun Telegram Login banaa.',
@@ -421,12 +429,13 @@ export const STRINGS: Record<Language, Strings> = {
     planMeta: {
       editTitle: 'Odeeffannoo Karooraa',
       teamName: 'Maqaa garee',
-      organization: 'Dhaabbata / Waldaa',
+      organization: 'Dhaabbata',
       planTitle: 'Mata duree karooraa',
       year: 'Bara',
       currency: 'Maallaqa',
-      emptyPlanTitle: 'Karoorri keessan duwwaa dha',
-      emptyPlanDesc: 'Hojii haaraa dabalaa ykn faayila Excel/CSV keessan galchaa.',
+      emptyPlanTitle: 'Karoorri hin uumamne',
+      emptyPlanDesc: 'Maqaa karooraa sirreessaa, hojii dabalaa, ykn template buufadhaa galchaa.',
+      emptyPlanUserDesc: 'Karoorrii fi hojiiwwan kan uumaman admin ykn superadmin qofaan.',
       workspaceOwn: 'Karoora dhuunfaa',
       workspaceShared: 'Karoora waloo',
     },
@@ -455,6 +464,7 @@ export const STRINGS: Record<Language, Strings> = {
       userCol: 'User',
       adminCol: 'Adm',
       superCol: 'Sup',
+      adminOnlyTag: 'Admin qofa',
       requireApproval: 'Hayyama Bot barbaachisa',
       pendingBadge: 'Eegaa jira',
       approvedBadge: 'Hayyamameera',
@@ -489,7 +499,7 @@ export const STRINGS: Record<Language, Strings> = {
     completionRate: 'Completion rate',
     tbdBannerTitle: 'Unbudgeted items need estimates',
     tbdBannerDesc: (count) =>
-      `${count} activities were left blank in the Excel sheet. Tap to review and add estimated costs.`,
+      `${count} activities do not have a planned cost yet. Tap to review and add estimates.`,
     reviewTbd: 'Review & fill',
     budgetBreakdown: 'Budget Allocation',
     topActivities: 'Key Activities',
@@ -564,7 +574,7 @@ export const STRINGS: Record<Language, Strings> = {
       plannedVsActual: 'Planned vs Actual',
       shareOfTotal: 'Share of total budget',
       tbdSectionTitle: 'Pending Estimates (TBD)',
-      tbdSectionDesc: 'Add estimated Birr amounts for blank rows imported from Excel.',
+      tbdSectionDesc: 'Add estimated amounts for activities with blank planned costs.',
       tbdAllSet: 'All activities have an assigned budget status.',
       setCostPlaceholder: 'Enter Birr',
       save: 'Save',
@@ -585,17 +595,20 @@ export const STRINGS: Record<Language, Strings> = {
       exportXlsx: 'Export Excel (.xlsx)',
       exportCsv: 'Export CSV',
       importXlsx: 'Import Excel / CSV',
-      importDesc: 'Upload an updated .xlsx or .csv file to replace the current plan.',
+      importDesc: 'Download the template, fill rows, then import.',
+      downloadTemplateXlsx: 'Template (.xlsx)',
+      downloadTemplateCsv: 'Template (.csv)',
+      templateDownloaded: 'Template downloaded',
       importSuccess: (count) => `Imported ${count} activities.`,
       importError: 'Could not read this file. Please check the spreadsheet format.',
       storageSection: 'Persistence',
       storageTelegram: 'Synced via Telegram CloudStorage + LocalStorage.',
       storageLocal: 'Saved locally in this browser (LocalStorage).',
-      resetTitle: 'Reset to original Excel',
-      resetDesc: 'Restore the exact 7 rows from Karoora bara 2019 beriyaansii.xlsx.',
-      resetButton: 'Reset',
-      confirmReset: 'Restore original Excel data? Current edits will be cleared.',
-      resetDone: 'Original Excel plan restored.',
+      resetTitle: 'Clear plan',
+      resetDesc: 'Remove all activities and reset this workspace to blank.',
+      resetButton: 'Clear plan',
+      confirmReset: 'Clear all activities from this workspace?',
+      resetDone: 'Workspace cleared.',
       themeLabel: 'Theme',
       languageLabel: 'Language',
     },
@@ -631,11 +644,11 @@ export const STRINGS: Record<Language, Strings> = {
       share_summary: 'Share summary & send to bot',
       export_data: 'Export Excel / CSV',
       import_data: 'Import Excel / CSV',
-      reset_plan: 'Reset plan to Excel seed',
+      reset_plan: 'Clear workspace',
     },
     auth: {
       loginTitle: 'Sign in with Telegram',
-      loginSubtitle: 'Verify your Telegram account to access the 2019 Beriyaansii annual plan.',
+      loginSubtitle: 'Verify your Telegram account to access your annual plan workspace.',
       telegramHint: 'Opening inside Telegram Mini App signs you in automatically.',
       telegramNotConfiguredTitle: 'Telegram Login not configured',
       telegramNotConfiguredDesc: 'Set BOT_TOKEN and BOT_USERNAME on the server to enable Telegram login.',
@@ -671,8 +684,9 @@ export const STRINGS: Record<Language, Strings> = {
       planTitle: 'Plan title',
       year: 'Year',
       currency: 'Currency',
-      emptyPlanTitle: 'Your plan is empty',
-      emptyPlanDesc: 'Add your first activity or import an Excel/CSV file from the Export tab.',
+      emptyPlanTitle: 'No plan or activities yet',
+      emptyPlanDesc: 'Set up your plan details, add an activity, or download the import template.',
+      emptyPlanUserDesc: 'Only your admin or superadmin can create plans and activities.',
       workspaceOwn: 'Own Plan',
       workspaceShared: 'Shared Plan',
     },
@@ -701,6 +715,7 @@ export const STRINGS: Record<Language, Strings> = {
       userCol: 'User',
       adminCol: 'Adm',
       superCol: 'Sup',
+      adminOnlyTag: 'Admin only',
       requireApproval: 'Require bot approval',
       pendingBadge: 'Pending',
       approvedBadge: 'Approved',

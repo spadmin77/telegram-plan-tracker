@@ -20,6 +20,24 @@ export type PermissionKey =
   | 'import_data'
   | 'reset_plan';
 
+export const ADMIN_ONLY_PERMISSIONS: PermissionKey[] = [
+  'create_activity',
+  'edit_activity',
+  'delete_activity',
+  'import_data',
+  'reset_plan',
+];
+
+export const USER_CONFIGURABLE_PERMISSIONS: PermissionKey[] = [
+  'view_overview',
+  'view_activities',
+  'track_progress',
+  'view_budget',
+  'edit_budget',
+  'share_summary',
+  'export_data',
+];
+
 export const ALL_PERMISSIONS: PermissionKey[] = [
   'view_overview',
   'view_activities',

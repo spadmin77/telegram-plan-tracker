@@ -195,7 +195,7 @@ export async function confirmAction(message: string): Promise<boolean> {
   return window.confirm(message);
 }
 
-const STORAGE_KEY = 'karoora_beriyaansii_2019_v1';
+const STORAGE_KEY = 'plan_tracker_v1';
 
 export async function loadPersistedPlan(): Promise<string | null> {
   if (hasCloudStorage()) {

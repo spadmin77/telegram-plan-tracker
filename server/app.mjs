@@ -7,16 +7,17 @@ import {
 } from './auth.mjs';
 import { createBotService } from './bot.mjs';
 import {
+  ADMIN_ONLY_PERMISSIONS,
   ALL_PERMISSIONS,
   ROLE_RANK,
-  SHARED_WORKSPACE_ID,
+  USER_CONFIGURABLE_PERMISSIONS,
   createBlankPlan,
-  createInitialPlan,
   hasPermission,
   isValidApprovalStatus,
   isValidRole,
   isValidWorkspaceMode,
-  sanitizePermissions,
+  isWorkspaceAdmin,
+  sanitizeUserPermissions,
 } from './permissions.mjs';
 import {
   createStore,
@@ -390,6 +391,16 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     return ctx;
   }
 
+  async function requireWorkspaceAdmin(req, res, db) {
+    const ctx = await requireApprovedAuth(req, res, db);
+    if (!ctx) return null;
+    if (!isWorkspaceAdmin(ctx.user)) {
+      sendJson(res, 403, { error: 'Only an admin or superadmin can perform this action' });
+      return null;
+    }
+    return ctx;
+  }
+
   async function requireRole(req, res, db, minRole) {
     const ctx = await requireApprovedAuth(req, res, db);
     if (!ctx) return null;
@@ -483,6 +494,8 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         requireApproval,
         storageConfigured: store.mode !== 'unconfigured',
         allPermissions: ALL_PERMISSIONS,
+        adminOnlyPermissions: ADMIN_ONLY_PERMISSIONS,
+        userConfigurablePermissions: USER_CONFIGURABLE_PERMISSIONS,
       });
     }
 
@@ -630,35 +643,39 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, { workspaceId, plan });
     }
 
-    // Update plan metadata
+    // Update plan metadata (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/meta' && method === 'PATCH') {
-      const ctx = await requirePermission(req, res, db, 'edit_activity');
+      const ctx = await requireWorkspaceAdmin(req, res, db);
       if (!ctx) return;
       const { plan } = ensureWorkspaceForUser(db, ctx.user);
       const body = await readJsonBody(req);
-      if (typeof body.teamName === 'string' && body.teamName.trim()) {
-        plan.teamName = body.teamName.trim().slice(0, 80);
+      if (typeof body.teamName === 'string') {
+        const nextTeam = body.teamName.trim().slice(0, 80);
+        if (nextTeam) plan.teamName = nextTeam;
       }
-      if (typeof body.organization === 'string' && body.organization.trim()) {
+      if (typeof body.organization === 'string') {
         plan.organization = body.organization.trim().slice(0, 120);
       }
-      if (typeof body.title === 'string' && body.title.trim()) {
-        plan.title = body.title.trim().slice(0, 200);
+      if (typeof body.title === 'string') {
+        const nextTitle = body.title.trim().slice(0, 200);
+        if (nextTitle) plan.title = nextTitle;
       }
-      if (typeof body.yearLabel === 'string' && body.yearLabel.trim()) {
-        plan.yearLabel = body.yearLabel.trim().slice(0, 16);
+      if (typeof body.yearLabel === 'string') {
+        const nextYear = body.yearLabel.trim().slice(0, 16);
+        if (nextYear) plan.yearLabel = nextYear;
       }
-      if (typeof body.currencyLabel === 'string' && body.currencyLabel.trim()) {
-        plan.currencyLabel = body.currencyLabel.trim().slice(0, 20);
+      if (typeof body.currencyLabel === 'string') {
+        const nextCurr = body.currencyLabel.trim().slice(0, 20);
+        if (nextCurr) plan.currencyLabel = nextCurr;
       }
       plan.updatedAt = new Date().toISOString();
       await persist(db);
       return sendJson(res, 200, { plan });
     }
 
-    // Create activity
+    // Create activity (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/activities' && method === 'POST') {
-      const ctx = await requirePermission(req, res, db, 'create_activity');
+      const ctx = await requireWorkspaceAdmin(req, res, db);
       if (!ctx) return;
       const { plan } = ensureWorkspaceForUser(db, ctx.user);
       if (plan.activities.length >= 500) {
@@ -792,7 +809,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       }
 
       if (!subRoute && method === 'DELETE') {
-        const ctx = await requirePermission(req, res, db, 'delete_activity');
+        const ctx = await requireWorkspaceAdmin(req, res, db);
         if (!ctx) return;
         const { plan } = ensureWorkspaceForUser(db, ctx.user);
         const existing = plan.activities.find((a) => a.id === activityId);
@@ -807,9 +824,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       }
     }
 
-    // Import Excel/CSV activities
+    // Import Excel/CSV activities (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/import' && method === 'POST') {
-      const ctx = await requirePermission(req, res, db, 'import_data');
+      const ctx = await requireWorkspaceAdmin(req, res, db);
       if (!ctx) return;
       const { plan } = ensureWorkspaceForUser(db, ctx.user);
       const body = await readJsonBody(req);
@@ -835,21 +852,17 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, { plan });
     }
 
-    // Reset current workspace
+    // Reset current workspace to blank (admin / superadmin of the subscriber workspace only)
     if (pathname === '/api/plan/reset' && method === 'POST') {
-      const ctx = await requirePermission(req, res, db, 'reset_plan');
+      const ctx = await requireWorkspaceAdmin(req, res, db);
       if (!ctx) return;
       const { workspaceId, plan: currentPlan } = ensureWorkspaceForUser(db, ctx.user);
-      if (workspaceId === SHARED_WORKSPACE_ID) {
-        db.workspaces[workspaceId] = createInitialPlan();
-      } else {
-        db.workspaces[workspaceId] = createBlankPlan({
-          teamName: currentPlan.teamName,
-          organization: currentPlan.organization,
-          yearLabel: currentPlan.yearLabel,
-          currencyLabel: currentPlan.currencyLabel,
-        });
-      }
+      db.workspaces[workspaceId] = createBlankPlan({
+        teamName: currentPlan.teamName,
+        organization: currentPlan.organization,
+        yearLabel: currentPlan.yearLabel,
+        currencyLabel: currentPlan.currencyLabel,
+      });
       await persist(db);
       return sendJson(res, 200, { plan: db.workspaces[workspaceId] });
     }
@@ -900,12 +913,12 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, { ok: true, ...result });
     }
 
-    // Admin: update default user permissions
+    // Admin: update default user permissions (member-safe permissions only)
     if (pathname === '/api/admin/default-permissions' && method === 'PATCH') {
       const ctx = await requireRole(req, res, db, 'admin');
       if (!ctx) return;
       const body = await readJsonBody(req);
-      db.settings.defaultUserPermissions = sanitizePermissions(body.permissions);
+      db.settings.defaultUserPermissions = sanitizeUserPermissions(body.permissions);
       await persist(db);
       return sendJson(res, 200, {
         defaultUserPermissions: db.settings.defaultUserPermissions,
@@ -1004,7 +1017,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       if (body.permissions === null) {
         target.customPermissions = null;
       } else if (Array.isArray(body.permissions)) {
-        target.customPermissions = sanitizePermissions(body.permissions);
+        target.customPermissions = sanitizeUserPermissions(body.permissions);
       } else {
         return sendJson(res, 400, { error: 'permissions must be an array or null' });
       }

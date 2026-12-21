@@ -27,10 +27,17 @@ Mobile-first Telegram Mini App with verified **Telegram Login**, **Telegram Bot 
 1. New user sends `/start` to your bot or opens the Mini App / Telegram Login.
 2. They enter **Pending Approval** (zero plan data exposed; API returns `403 APPROVAL_REQUIRED`).
 3. Admins/Superadmin receive inline Telegram buttons:
-   - **✅ Approve (Own Plan)** — isolated personal workspace (`ws-<telegramId>`), full editing + custom team/org/year/currency + Excel/CSV import/export.
-   - **👥 Approve (Shared)** — joins the shared team plan (`ws-beriyaansii`), controlled by the **Permission Matrix**.
+   - **✅ Approve (Own Plan)** — isolated personal workspace (`ws-<telegramId>`), full plan setup + activities + Excel/CSV template import/export.
+   - **👥 Approve (Shared)** — joins the shared workspace (`ws-shared`), where only subscriber `admin` / `superadmin` can create/edit/delete/import/reset plans and activities; standard `user` members only receive the configurable permissions enabled in the **Permission Matrix**.
    - **🚫 Block** — denies access and immediately revokes active sessions.
 4. Bot commands for admins: `/pending`, `/users`, `/approve <telegramId> [own|shared]`, `/block <telegramId>`.
+
+## Import Template
+
+Every new workspace starts **completely blank** with no pre-loaded data. Admins / superadmins (and own-workspace owners) can:
+- Configure **Plan Settings** (Team Name, Organization, Plan Title, Year, Currency).
+- Download **Template (.xlsx)** (blank `Activities` sheet + `Instructions` guide sheet) or **Template (.csv)**.
+- Fill in rows and upload via **Import Excel / CSV** (supports `No`, `Activity`, `Quantity`, `Planned Cost`, `Completed`, `Actual Cost`, `Category`, `Quarter`, `Notes`).
 
 ## Local Run
 

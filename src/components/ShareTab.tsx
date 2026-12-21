@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import {
   Check,
   Copy,
   Download,
+  FileDown,
   LogOut,
   RotateCcw,
   Send,
@@ -10,10 +11,15 @@ import {
   Share2,
   Upload,
 } from 'lucide-react';
-import type { Language, PlanActivity, PlanDocument } from '../types';
+import type { Language, PlanDocument } from '../types';
 import type { Strings } from '../lib/i18n';
 import { buildTelegramSummaryText } from '../lib/format';
-import { exportPlanToCsv, exportPlanToXlsx, importActivitiesFromFile } from '../lib/excel';
+import {
+  downloadTemplateCsv,
+  downloadTemplateXlsx,
+  exportPlanToCsv,
+  exportPlanToXlsx,
+} from '../lib/excel';
 import { isRunningInTelegram } from '../lib/telegram';
 
 interface Props {
@@ -26,7 +32,7 @@ interface Props {
   canReset: boolean;
   canEditMeta: boolean;
   onEditMeta: () => void;
-  onImportPlan: (title: string | undefined, activities: PlanActivity[]) => void;
+  onImportClick: () => void;
   onResetPlan: () => void;
   onLogout: () => void;
   onSendToTelegram: (summary: string) => void;
@@ -43,7 +49,7 @@ export function ShareTab({
   canReset,
   canEditMeta,
   onEditMeta,
-  onImportPlan,
+  onImportClick,
   onResetPlan,
   onLogout,
   onSendToTelegram,
@@ -51,7 +57,6 @@ export function ShareTab({
 }: Props) {
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const summaryText = buildTelegramSummaryText(plan, lang);
   const inTelegram = isRunningInTelegram();
@@ -104,18 +109,14 @@ export function ShareTab({
     onToast(t.toast.exportedCsv);
   };
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    try {
-      const result = await importActivitiesFromFile(file);
-      onImportPlan(result.title, result.activities);
-      onToast(t.shareTab.importSuccess(result.activities.length));
-    } catch {
-      onToast(t.shareTab.importError);
-    } finally {
-      e.target.value = '';
-    }
+  const handleTemplateXlsx = async () => {
+    await downloadTemplateXlsx();
+    onToast(t.shareTab.templateDownloaded);
+  };
+
+  const handleTemplateCsv = () => {
+    downloadTemplateCsv();
+    onToast(t.shareTab.templateDownloaded);
   };
 
   return (
@@ -174,7 +175,7 @@ export function ShareTab({
             <h2 className="card-title">{t.shareTab.exportSection}</h2>
           </div>
           <div className="btn-stack">
-            {canExport && (
+            {canExport && plan.activities.length > 0 && (
               <div className="btn-row">
                 <button
                   type="button"
@@ -198,22 +199,36 @@ export function ShareTab({
 
             {canImport && (
               <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  className="sr-only"
-                  onChange={handleFileChange}
-                />
+                <div className="btn-row">
+                  <button
+                    type="button"
+                    className="secondary-btn compact-btn"
+                    onClick={() => void handleTemplateXlsx()}
+                  >
+                    <FileDown size={15} aria-hidden="true" />
+                    {t.shareTab.downloadTemplateXlsx}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary-btn compact-btn"
+                    onClick={handleTemplateCsv}
+                  >
+                    <FileDown size={15} aria-hidden="true" />
+                    {t.shareTab.downloadTemplateCsv}
+                  </button>
+                </div>
                 <button
                   type="button"
-                  className="secondary-btn compact-btn"
+                  className="primary-btn compact-btn"
                   style={{ width: '100%' }}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={onImportClick}
                 >
                   <Upload size={15} aria-hidden="true" />
                   {t.shareTab.importXlsx}
                 </button>
+                <p className="field-hint" style={{ margin: 0, textAlign: 'center' }}>
+                  {t.shareTab.importDesc}
+                </p>
               </>
             )}
           </div>

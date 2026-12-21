@@ -1,8 +1,8 @@
 {
-  "name": "karoora-beriyaansii-2019",
+  "name": "telegram-plan-tracker",
   "private": true,
   "version": "1.0.0",
-  "description": "Telegram Mini App for Waldaa Guutuu Wangeelaa Buraayyuuttii — Karoora Waggaa 2019 garee Beriyaansii",
+  "description": "Multi-subscriber Telegram Mini App Plan Tracker with bot approvals, Permission Matrix RBAC, and Excel/CSV import templates",
   "type": "module",
   "scripts": {
     "dev": "vite",

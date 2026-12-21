@@ -1,4 +1,22 @@
-export const SHARED_WORKSPACE_ID = 'ws-beriyaansii';
+export const SHARED_WORKSPACE_ID = 'ws-shared';
+
+export const ADMIN_ONLY_PERMISSIONS = [
+  'create_activity',
+  'edit_activity',
+  'delete_activity',
+  'import_data',
+  'reset_plan',
+];
+
+export const USER_CONFIGURABLE_PERMISSIONS = [
+  'view_overview',
+  'view_activities',
+  'track_progress',
+  'view_budget',
+  'edit_budget',
+  'share_summary',
+  'export_data',
+];
 
 export const ALL_PERMISSIONS = [
   'view_overview',
@@ -28,6 +46,10 @@ export const ROLE_RANK = {
   superadmin: 3,
 };
 
+const ADMIN_ONLY_SET = new Set(ADMIN_ONLY_PERMISSIONS);
+const USER_ALLOWED_SET = new Set(USER_CONFIGURABLE_PERMISSIONS);
+const ALL_ALLOWED_SET = new Set(ALL_PERMISSIONS);
+
 export function isValidRole(role) {
   return role === 'user' || role === 'admin' || role === 'superadmin';
 }
@@ -40,10 +62,23 @@ export function isValidWorkspaceMode(mode) {
   return mode === 'shared' || mode === 'own';
 }
 
+export function isWorkspaceAdmin(user) {
+  if (!user || (user.approvalStatus && user.approvalStatus !== 'approved')) return false;
+  return (
+    user.role === 'superadmin' ||
+    user.role === 'admin' ||
+    user.workspaceMode === 'own'
+  );
+}
+
 export function sanitizePermissions(input) {
   if (!Array.isArray(input)) return [];
-  const allowed = new Set(ALL_PERMISSIONS);
-  return [...new Set(input.filter((p) => typeof p === 'string' && allowed.has(p)))];
+  return [...new Set(input.filter((p) => typeof p === 'string' && ALL_ALLOWED_SET.has(p)))];
+}
+
+export function sanitizeUserPermissions(input) {
+  if (!Array.isArray(input)) return [];
+  return [...new Set(input.filter((p) => typeof p === 'string' && USER_ALLOWED_SET.has(p)))];
 }
 
 export function resolveEffectivePermissions(user, defaultUserPermissions) {
@@ -53,14 +88,14 @@ export function resolveEffectivePermissions(user, defaultUserPermissions) {
   if (user.role === 'superadmin' || user.role === 'admin') {
     return [...ALL_PERMISSIONS];
   }
-  // Users approved for their own private workspace can fully manage their own plan.
+  // A subscriber approved for their own private workspace administers their own plan.
   if (user.workspaceMode === 'own') {
     return [...ALL_PERMISSIONS];
   }
   if (Array.isArray(user.customPermissions)) {
-    return sanitizePermissions(user.customPermissions);
+    return sanitizeUserPermissions(user.customPermissions);
   }
-  return sanitizePermissions(defaultUserPermissions);
+  return sanitizeUserPermissions(defaultUserPermissions);
 }
 
 export function hasPermission(user, defaultUserPermissions, permission) {
@@ -69,135 +104,30 @@ export function hasPermission(user, defaultUserPermissions, permission) {
   }
   if (user.role === 'superadmin' || user.role === 'admin') return true;
   if (user.workspaceMode === 'own') return true;
+  if (ADMIN_ONLY_SET.has(permission)) return false;
   const effective = resolveEffectivePermissions(user, defaultUserPermissions);
   return effective.includes(permission);
 }
 
 export function createBlankPlan({
-  teamName = 'My Team Plan',
+  teamName = 'My Plan',
   organization = '',
   yearLabel = String(new Date().getFullYear()),
   currencyLabel = 'ETB',
 } = {}) {
-  const safeTeam = String(teamName || 'My Team Plan').trim().slice(0, 80) || 'My Team Plan';
-  const safeOrg = String(organization || safeTeam).trim().slice(0, 120) || safeTeam;
+  const safeTeam = String(teamName || 'My Plan').trim().slice(0, 80) || 'My Plan';
+  const safeOrg = String(organization || '').trim().slice(0, 120);
   const safeYear = String(yearLabel || new Date().getFullYear()).trim().slice(0, 16);
   const safeCurrency = String(currencyLabel || 'ETB').trim().slice(0, 20) || 'ETB';
   return {
     version: 1,
-    title: `${safeOrg} — Annual Plan ${safeYear}`,
+    title: safeOrg ? `${safeOrg} — ${safeTeam} (${safeYear})` : `${safeTeam} (${safeYear})`,
     organization: safeOrg,
     teamName: safeTeam,
     yearLabel: safeYear,
-    sourceFileName: 'Custom plan',
+    sourceFileName: '',
     currencyLabel: safeCurrency,
     updatedAt: new Date().toISOString(),
     activities: [],
-  };
-}
-
-export function createInitialPlan() {
-  return {
-    version: 1,
-    title: 'Waldaa Guutuu Wangeelaa Buraayyuuttii Karoora Waggaa 2019 garee Beriyaansii',
-    organization: 'Waldaa Guutuu Wangeelaa Buraayyuuttii',
-    teamName: 'Garee Beriyaansii',
-    yearLabel: '2019',
-    sourceFileName: 'Karoora bara 2019 beriyaansii.xlsx',
-    currencyLabel: 'Qarshii',
-    updatedAt: new Date().toISOString(),
-    activities: [
-      {
-        id: 'ber-1',
-        order: 1,
-        title: 'Tajaajila Dilbataa',
-        titleEn: 'Sunday Service',
-        quantity: 6,
-        completedCount: 0,
-        plannedCost: 0,
-        actualCost: null,
-        category: 'worship',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-2',
-        order: 2,
-        title: 'Soomaan Kadhata',
-        titleEn: 'Fasting & Prayer',
-        quantity: 4,
-        completedCount: 0,
-        plannedCost: 0,
-        actualCost: null,
-        category: 'prayer',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-3',
-        order: 3,
-        title: 'Leenjii',
-        titleEn: 'Training',
-        quantity: 2,
-        completedCount: 0,
-        plannedCost: null,
-        actualCost: null,
-        category: 'training',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-4',
-        order: 4,
-        title: 'Kadhanna Bulmaata',
-        titleEn: 'Overnight Prayer Vigil',
-        quantity: 4,
-        completedCount: 0,
-        plannedCost: null,
-        actualCost: null,
-        category: 'prayer',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-5',
-        order: 5,
-        title: 'Video Clip hojjechuu',
-        titleEn: 'Produce Video Clip',
-        quantity: 1,
-        completedCount: 0,
-        plannedCost: 100000,
-        actualCost: null,
-        category: 'media',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-6',
-        order: 6,
-        title: 'Gargaarsa namoota Haka-qalleeyyiif',
-        titleEn: 'Support for People in Need',
-        quantity: 1,
-        completedCount: 0,
-        plannedCost: null,
-        actualCost: null,
-        category: 'charity',
-        notes: '',
-        quarter: '',
-      },
-      {
-        id: 'ber-7',
-        order: 7,
-        title: 'yeroo tokkumma wali wajjinii',
-        titleEn: 'Fellowship Time Together',
-        quantity: 2,
-        completedCount: 0,
-        plannedCost: 8000,
-        actualCost: null,
-        category: 'fellowship',
-        notes: '',
-        quarter: '',
-      },
-    ],
   };
 }

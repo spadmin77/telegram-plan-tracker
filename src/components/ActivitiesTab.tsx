@@ -1,4 +1,4 @@
-import { LayoutGrid, Minus, Plus, Search, Table2 } from 'lucide-react';
+import { Download, FileSpreadsheet, LayoutGrid, Minus, Plus, Search, Table2, Upload } from 'lucide-react';
 import type {
   ActivitiesViewMode,
   ActivityFilter,
@@ -25,6 +25,8 @@ interface Props {
   onViewModeChange: (m: ActivitiesViewMode) => void;
   onSelectActivity: (a: PlanActivity) => void;
   onAddActivity: () => void;
+  onDownloadTemplate: () => void;
+  onImportClick: () => void;
   onAdjustCompleted: (id: string, delta: number) => void;
 }
 
@@ -43,6 +45,8 @@ export function ActivitiesTab({
   onViewModeChange,
   onSelectActivity,
   onAddActivity,
+  onDownloadTemplate,
+  onImportClick,
   onAdjustCompleted,
 }: Props) {
   const ordered = [...plan.activities].sort((a, b) => a.order - b.order);
@@ -150,7 +154,35 @@ export function ActivitiesTab({
         )}
       </div>
 
-      {filtered.length === 0 ? (
+      {stats.activityCount === 0 ? (
+        <div className="card empty-state">
+          <div className="empty-icon">
+            <FileSpreadsheet size={22} aria-hidden="true" />
+          </div>
+          <h3 className="empty-title">{t.planMeta.emptyPlanTitle}</h3>
+          <p className="empty-desc">
+            {canCreate ? t.planMeta.emptyPlanDesc : t.planMeta.emptyPlanUserDesc}
+          </p>
+          {canCreate && (
+            <div className="btn-stack" style={{ maxWidth: 300, margin: '0 auto' }}>
+              <button type="button" className="primary-btn compact-btn" onClick={onAddActivity}>
+                <Plus size={15} aria-hidden="true" />
+                {t.addActivity}
+              </button>
+              <div className="btn-row">
+                <button type="button" className="secondary-btn compact-btn" onClick={onDownloadTemplate}>
+                  <Download size={14} aria-hidden="true" />
+                  {t.shareTab.downloadTemplateXlsx}
+                </button>
+                <button type="button" className="secondary-btn compact-btn" onClick={onImportClick}>
+                  <Upload size={14} aria-hidden="true" />
+                  {t.shareTab.importXlsx}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="card empty-state">
           <div className="empty-icon">
             <Search size={22} aria-hidden="true" />

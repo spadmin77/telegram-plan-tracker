@@ -11,7 +11,7 @@ import type {
   WorkspaceMode,
 } from '../types';
 
-const TOKEN_KEY = 'karoora_beriyaansii_session_token';
+const TOKEN_KEY = 'plan_tracker_session_token';
 
 export class ApiError extends Error {
   status: number;

@@ -26,9 +26,10 @@ import type {
   UserRole,
   WorkspaceMode,
 } from './types';
-import { createInitialPlan } from './data/initialPlan';
+import { createBlankPlan } from './data/initialPlan';
 import { STRINGS } from './lib/i18n';
 import { computePlanStats, getUserInitials } from './lib/format';
+import { downloadTemplateXlsx, importActivitiesFromFile } from './lib/excel';
 import { ApiError, api, getStoredSessionToken, setStoredSessionToken } from './lib/api';
 import {
   applyTelegramThemeParams,
@@ -51,8 +52,8 @@ import { PlanMetaSheet } from './components/PlanMetaSheet';
 import { LoginScreen } from './components/LoginScreen';
 import { PendingScreen } from './components/PendingScreen';
 
-const LANG_KEY = 'karoora_beriyaansii_lang';
-const THEME_KEY = 'karoora_beriyaansii_theme';
+const LANG_KEY = 'plan_tracker_lang';
+const THEME_KEY = 'plan_tracker_theme';
 
 export function App() {
   const [authConfig, setAuthConfig] = useState<AuthConfig | null>(null);
@@ -64,7 +65,7 @@ export function App() {
   const [notifyingAdmin, setNotifyingAdmin] = useState(false);
   const [pendingNotice, setPendingNotice] = useState<string | null>(null);
 
-  const [plan, setPlan] = useState<PlanDocument>(() => createInitialPlan());
+  const [plan, setPlan] = useState<PlanDocument>(() => createBlankPlan());
   const [adminUsers, setAdminUsers] = useState<AuthUser[]>([]);
   const [defaultUserPerms, setDefaultUserPerms] = useState<PermissionKey[]>([]);
   const [requireApproval, setRequireApproval] = useState(true);
@@ -101,6 +102,7 @@ export function App() {
   const [metaOpen, setMetaOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const t = STRINGS[lang];
 
@@ -523,6 +525,26 @@ export function App() {
     }
   };
 
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const result = await importActivitiesFromFile(file);
+      await handleImportPlan(result.title, result.activities);
+    } catch {
+      hapticNotify('error');
+      showToast(t.shareTab.importError);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleDownloadTemplate = async () => {
+    await downloadTemplateXlsx();
+    hapticNotify('success');
+    showToast(t.shareTab.templateDownloaded);
+  };
+
   const handleResetPlan = async () => {
     const confirmed = await confirmAction(t.shareTab.confirmReset);
     if (!confirmed) return;
@@ -764,6 +786,14 @@ export function App() {
         </div>
       )}
 
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".xlsx,.xls,.csv"
+        className="sr-only"
+        onChange={(e) => void handleImportFileChange(e)}
+      />
+
       <main className={`app-main ${sheetState.open || accountOpen || metaOpen ? 'has-sheet' : ''}`}>
         {navItems.length === 0 ? (
           <section className="card empty-state">
@@ -787,8 +817,11 @@ export function App() {
                 telegramFirstName={authUser.firstName}
                 canViewBudget={hasPerm('view_budget')}
                 canViewActivities={hasPerm('view_activities')}
-                canCreate={hasPerm('create_activity')}
+                canManagePlan={hasPerm('create_activity')}
                 onAddActivity={() => setSheetState({ open: true, activity: null })}
+                onEditMeta={() => setMetaOpen(true)}
+                onDownloadTemplate={() => void handleDownloadTemplate()}
+                onImportClick={() => importInputRef.current?.click()}
                 onSelectActivity={(a) => setSheetState({ open: true, activity: a })}
                 onNavigateTab={handleNavigateTab}
               />
@@ -816,6 +849,8 @@ export function App() {
                 }}
                 onSelectActivity={(a) => setSheetState({ open: true, activity: a })}
                 onAddActivity={() => setSheetState({ open: true, activity: null })}
+                onDownloadTemplate={() => void handleDownloadTemplate()}
+                onImportClick={() => importInputRef.current?.click()}
                 onAdjustCompleted={(id, delta) => void handleAdjustCompleted(id, delta)}
               />
             )}
@@ -846,7 +881,7 @@ export function App() {
                   canReset={hasPerm('reset_plan')}
                   canEditMeta={hasPerm('edit_activity')}
                   onEditMeta={() => setMetaOpen(true)}
-                  onImportPlan={(title, activities) => void handleImportPlan(title, activities)}
+                  onImportClick={() => importInputRef.current?.click()}
                   onResetPlan={() => void handleResetPlan()}
                   onLogout={() => void handleLogout()}
                   onSendToTelegram={handleSendToTelegram}
