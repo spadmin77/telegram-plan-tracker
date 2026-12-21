@@ -78,10 +78,32 @@ export function normalizeDb(parsed) {
 }
 
 export function getRedisConfig(env = process.env) {
-  const url = (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || '').trim().replace(/\/+$/, '');
-  const token = (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || '').trim();
-  if (!url || !token) return null;
-  return { url, token };
+  const directUrl = (env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || '').trim();
+  const directToken = (env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || '').trim();
+  if (directUrl && directToken) {
+    return { url: directUrl.replace(/\/+$/, ''), token: directToken };
+  }
+
+  // Support custom-prefixed Vercel Marketplace Redis integrations
+  for (const [key, val] of Object.entries(env)) {
+    const url = typeof val === 'string' ? val.trim() : '';
+    if (!url) continue;
+    if (key.endsWith('_UPSTASH_REDIS_REST_URL') || key.endsWith('_KV_REST_API_URL')) {
+      const tokenKey = `${key.slice(0, -'_URL'.length)}_TOKEN`;
+      const token = (env[tokenKey] || '').trim();
+      if (token) return { url: url.replace(/\/+$/, ''), token };
+    }
+  }
+  return null;
+}
+
+export function hasTcpOnlyRedisEnv(env = process.env) {
+  return Object.entries(env).some(
+    ([key, val]) =>
+      typeof val === 'string' &&
+      val.trim().length > 0 &&
+      (key === 'REDIS_URL' || key === 'KV_URL' || key.endsWith('_REDIS_URL') || key.endsWith('_KV_URL'))
+  );
 }
 
 export function getStorageMode(env = process.env) {

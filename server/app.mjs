@@ -22,6 +22,7 @@ import {
   createStore,
   ensureWorkspaceForUser,
   formatPublicUser,
+  hasTcpOnlyRedisEnv,
 } from './store.mjs';
 
 const SESSION_COOKIE = 'ber_session';
@@ -429,12 +430,16 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   async function handleApi(req, res, pathname, method) {
     // Public health check
     if (pathname === '/api/health' && method === 'GET') {
-      return sendJson(res, 200, {
+      const body = {
         ok: true,
         storage: store.mode,
         botConfigured: Boolean(botToken),
         telegramLoginEnabled: Boolean(botToken && botUsername),
-      });
+      };
+      if (store.mode === 'unconfigured' && hasTcpOnlyRedisEnv(env)) {
+        body.tcpRedisOnly = true;
+      }
+      return sendJson(res, 200, body);
     }
 
     // Telegram Bot webhook receiver (for Vercel serverless deployments)
