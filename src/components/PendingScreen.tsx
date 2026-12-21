@@ -82,9 +82,9 @@ export function PendingScreen({
         <section className="card compact-card status-card">
           <div className={`status-icon ${isBlocked ? 'blocked' : 'pending'}`}>
             {isBlocked ? (
-              <ShieldAlert size={28} aria-hidden="true" />
+              <ShieldAlert size={22} aria-hidden="true" />
             ) : (
-              <Clock size={28} aria-hidden="true" />
+              <Clock size={22} aria-hidden="true" />
             )}
           </div>
           <h1 className="status-title">

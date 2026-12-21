@@ -15,8 +15,8 @@ export function BudgetDonut({ activities, totalBudget, currencyShort, centerLabe
     .filter((a) => (a.plannedCost ?? 0) > 0)
     .sort((a, b) => (b.plannedCost ?? 0) - (a.plannedCost ?? 0));
 
-  const size = 112;
-  const stroke = 14;
+  const size = 92;
+  const stroke = 12;
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
 

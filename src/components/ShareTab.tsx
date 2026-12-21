@@ -131,8 +131,8 @@ export function ShareTab({
           <div className="btn-stack">
             <button
               type="button"
-              className="primary-btn"
-              style={{ width: '100%', height: 40 }}
+              className="primary-btn compact-btn"
+              style={{ width: '100%' }}
               onClick={handleCopy}
             >
               {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}

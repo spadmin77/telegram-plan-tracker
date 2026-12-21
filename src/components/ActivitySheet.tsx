@@ -373,7 +373,7 @@ export function ActivitySheet({
               aria-label={t.deleteActivity}
               onClick={() => onDelete(activity.id)}
             >
-              <Trash2 size={17} aria-hidden="true" />
+              <Trash2 size={15} aria-hidden="true" />
             </button>
           )}
           <button
@@ -387,8 +387,8 @@ export function ActivitySheet({
           {canSaveAny && (
             <button
               type="button"
-              className="primary-btn"
-              style={{ flex: 1, height: 44 }}
+              className="primary-btn compact-btn"
+              style={{ flex: 1 }}
               onClick={handleSubmit}
             >
               {t.saveChanges}
