@@ -1,24 +1,24 @@
 :root {
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
-  /* Light theme tokens */
-  --bg: var(--tg-bg, #f2f5f9);
-  --surface: var(--tg-surface, #ffffff);
-  --surface-subtle: #f7f9fc;
+  /* Light theme tokens — crisp bright white surfaces on cool slate canvas */
+  --bg: #eef2f7;
+  --surface: #ffffff;
+  --surface-subtle: #f5f8fc;
   --surface-elevated: #ffffff;
-  --border: #e3e9f0;
-  --border-strong: #cdd7e3;
+  --border: #dce4ee;
+  --border-strong: #c2cedd;
 
-  --text: var(--tg-text, #0f1f33);
-  --text-secondary: #4a5b70;
-  --text-muted: var(--tg-hint, #64748b);
+  --text: #0f1f33;
+  --text-secondary: #3f5268;
+  --text-muted: #5f7187;
 
   --navy: #0f2a4a;
   --navy-mid: #1a406d;
-  --navy-soft: #e9eff7;
-  --accent: var(--tg-accent, #1d5ba8);
-  --accent-text: var(--tg-accent-text, #ffffff);
-  --accent-soft: #e8f1fb;
+  --navy-soft: #e6eef8;
+  --accent: #1d5ba8;
+  --accent-text: #ffffff;
+  --accent-soft: #e4effc;
 
   --gold: #c98a12;
   --gold-soft: #fdf4e2;
@@ -47,23 +47,24 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: var(--tg-bg, #0a111f);
-  --surface: var(--tg-surface, #121c2e);
-  --surface-subtle: #172338;
-  --surface-elevated: #18253c;
-  --border: #23324a;
-  --border-strong: #324666;
+  /* Dark theme tokens — deep obsidian canvas with distinct elevated navy cards */
+  --bg: #070c16;
+  --surface: #131e32;
+  --surface-subtle: #192740;
+  --surface-elevated: #1c2c48;
+  --border: #253654;
+  --border-strong: #374e75;
 
-  --text: var(--tg-text, #f1f5f9);
-  --text-secondary: #b6c4d8;
-  --text-muted: var(--tg-hint, #8ea1bc);
+  --text: #f3f7fc;
+  --text-secondary: #c0cde0;
+  --text-muted: #8ea3c2;
 
-  --navy: #142a4a;
-  --navy-mid: #1f3e6b;
-  --navy-soft: #1a2c48;
-  --accent: var(--tg-accent, #4e92eb);
-  --accent-text: var(--tg-accent-text, #071324);
-  --accent-soft: #192d4a;
+  --navy: #0d1829;
+  --navy-mid: #1a2d4d;
+  --navy-soft: #1a2b46;
+  --accent: #5fa0f5;
+  --accent-text: #061121;
+  --accent-soft: rgba(95, 160, 245, 0.16);
 
   --gold: #eab308;
   --gold-soft: rgba(234, 179, 8, 0.14);

@@ -97,10 +97,28 @@ export function getTelegramWebApp(): TelegramWebApp | null {
   return tg;
 }
 
+export function getTelegramInitData(): string {
+  const tg = getTelegramWebApp();
+  if (tg?.initData && tg.initData.length > 0) return tg.initData;
+  try {
+    const hash = window.location.hash.replace(/^#/, '');
+    if (hash) {
+      const fromHash = new URLSearchParams(hash).get('tgWebAppData');
+      if (fromHash && fromHash.length > 0) return fromHash;
+    }
+    const fromSearch = new URLSearchParams(window.location.search).get('tgWebAppData');
+    if (fromSearch && fromSearch.length > 0) return fromSearch;
+  } catch {
+    // ignore URL parse errors
+  }
+  return '';
+}
+
 export function isRunningInTelegram(): boolean {
   const tg = getTelegramWebApp();
+  if (getTelegramInitData().length > 0) return true;
   if (!tg) return false;
-  return Boolean(tg.initData && tg.initData.length > 0) || tg.platform !== 'unknown';
+  return tg.platform !== 'unknown';
 }
 
 export function hasCloudStorage(): boolean {
@@ -128,32 +146,25 @@ export function applyTelegramThemeParams(tg: TelegramWebApp | null, effectiveThe
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#0B1220' : '#0F2A4A');
+    metaTheme.setAttribute('content', effectiveTheme === 'dark' ? '#070C16' : '#0F2A4A');
   }
 
+  // Always let the app's own high-contrast Light/Dark palette control colors so the toggle visibly switches
+  root.style.removeProperty('--tg-accent');
+  root.style.removeProperty('--tg-accent-text');
+  root.style.removeProperty('--tg-surface');
+  root.style.removeProperty('--tg-bg');
+  root.style.removeProperty('--tg-text');
+  root.style.removeProperty('--tg-hint');
+  root.style.removeProperty('--tg-danger');
+
   if (tg && isRunningInTelegram()) {
-    const p = tg.themeParams || {};
-    if (p.button_color) root.style.setProperty('--tg-accent', p.button_color);
-    if (p.button_text_color) root.style.setProperty('--tg-accent-text', p.button_text_color);
-    if (p.bg_color) root.style.setProperty('--tg-surface', p.bg_color);
-    if (p.secondary_bg_color) root.style.setProperty('--tg-bg', p.secondary_bg_color);
-    if (p.text_color) root.style.setProperty('--tg-text', p.text_color);
-    if (p.hint_color) root.style.setProperty('--tg-hint', p.hint_color);
-    if (p.destructive_text_color) root.style.setProperty('--tg-danger', p.destructive_text_color);
     try {
-      tg.setHeaderColor?.(effectiveTheme === 'dark' ? '#0E172A' : '#0F2A4A');
-      tg.setBackgroundColor?.(p.secondary_bg_color || (effectiveTheme === 'dark' ? '#0B1220' : '#F3F6FA'));
+      tg.setHeaderColor?.(effectiveTheme === 'dark' ? '#0D1829' : '#0F2A4A');
+      tg.setBackgroundColor?.(effectiveTheme === 'dark' ? '#070C16' : '#EEF2F7');
     } catch {
       // Older Telegram clients may ignore color calls
     }
-  } else {
-    root.style.removeProperty('--tg-accent');
-    root.style.removeProperty('--tg-accent-text');
-    root.style.removeProperty('--tg-surface');
-    root.style.removeProperty('--tg-bg');
-    root.style.removeProperty('--tg-text');
-    root.style.removeProperty('--tg-hint');
-    root.style.removeProperty('--tg-danger');
   }
 }
 

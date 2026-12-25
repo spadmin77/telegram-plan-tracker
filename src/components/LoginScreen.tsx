@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AlertCircle, Moon, RefreshCw, Shield, Sun, User, UserCheck } from 'lucide-react';
 import type { AuthConfig, Language, TelegramWidgetUser } from '../types';
 import type { Strings } from '../lib/i18n';
+import { isRunningInTelegram } from '../lib/telegram';
 
 interface Props {
   config: AuthConfig | null;
@@ -39,9 +40,10 @@ export function LoginScreen({
   onRetry,
 }: Props) {
   const widgetRef = useRef<HTMLDivElement>(null);
+  const inTelegram = isRunningInTelegram();
 
   useEffect(() => {
-    if (!config?.telegramLoginEnabled || !config.botUsername || !widgetRef.current) return;
+    if (inTelegram || !config?.telegramLoginEnabled || !config.botUsername || !widgetRef.current) return;
 
     window.__berTelegramAuth = (user: TelegramWidgetUser) => {
       onWidgetAuth(user);
@@ -65,7 +67,7 @@ export function LoginScreen({
       container.innerHTML = '';
       delete window.__berTelegramAuth;
     };
-  }, [config?.telegramLoginEnabled, config?.botUsername, onWidgetAuth]);
+  }, [inTelegram, config?.telegramLoginEnabled, config?.botUsername, onWidgetAuth]);
 
   return (
     <div className="app-shell">
@@ -138,6 +140,21 @@ export function LoginScreen({
             <div className="login-loading">
               <div className="spinner" aria-hidden="true" />
               <span>{signingIn ? t.auth.signingIn : t.auth.verifying}</span>
+            </div>
+          ) : inTelegram ? (
+            <div className="login-widget-area">
+              <p className="field-hint" style={{ textAlign: 'center', margin: 0 }}>
+                {t.auth.telegramHint}
+              </p>
+              <button
+                type="button"
+                className="primary-btn compact-btn"
+                style={{ width: '100%' }}
+                onClick={onRetry}
+              >
+                <RefreshCw size={15} aria-hidden="true" />
+                {t.auth.retry}
+              </button>
             </div>
           ) : config?.telegramLoginEnabled ? (
             <div className="login-widget-area">

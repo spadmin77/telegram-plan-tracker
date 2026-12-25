@@ -47,6 +47,7 @@ import {
 import {
   applyTelegramThemeParams,
   confirmAction,
+  getTelegramInitData,
   getTelegramWebApp,
   hapticImpact,
   hapticNotify,
@@ -132,9 +133,9 @@ export function App() {
   const [tab, setTab] = useState<TabId>('overview');
   const [lang, setLang] = useState<Language>(() => {
     try {
-      return window.localStorage.getItem(LANG_KEY) === 'en' ? 'en' : 'om';
+      return window.localStorage.getItem(LANG_KEY) === 'om' ? 'om' : 'en';
     } catch {
-      return 'om';
+      return 'en';
     }
   });
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -348,12 +349,39 @@ export function App() {
   const bootstrapAuth = useCallback(async () => {
     setAuthLoading(true);
     setAuthError(null);
-    const tg = initTelegramApp();
+    initTelegramApp();
 
     try {
       const cfg = await api.getAuthConfig();
       setAuthConfig(cfg);
 
+      // 1. Telegram Login Widget redirect callback (?id=...&auth_date=...&hash=...)
+      const qs = new URLSearchParams(window.location.search);
+      const qId = qs.get('id');
+      const qAuthDate = qs.get('auth_date');
+      const qHash = qs.get('hash');
+      if (qId && qAuthDate && qHash && cfg.telegramLoginEnabled) {
+        try {
+          const widgetPayload: TelegramWidgetUser = {
+            id: Number(qId),
+            first_name: qs.get('first_name') || 'User',
+            ...(qs.get('last_name') ? { last_name: qs.get('last_name')! } : {}),
+            ...(qs.get('username') ? { username: qs.get('username')! } : {}),
+            ...(qs.get('photo_url') ? { photo_url: qs.get('photo_url')! } : {}),
+            auth_date: Number(qAuthDate),
+            hash: qHash,
+          };
+          const session = await api.loginWithTelegramWidget(widgetPayload);
+          setStoredSessionToken(session.token);
+          window.history.replaceState({}, '', window.location.pathname);
+          await applySessionState(session);
+          return;
+        } catch (err) {
+          setAuthError(err instanceof Error ? err.message : 'Telegram widget verification failed');
+        }
+      }
+
+      // 2. Existing server session token / HttpOnly cookie
       if (getStoredSessionToken() || document.cookie.includes('ber_session=')) {
         try {
           const me = await api.getMe();
@@ -364,9 +392,11 @@ export function App() {
         }
       }
 
-      if (tg && tg.initData && tg.initData.length > 0 && cfg.telegramWebAppVerifyEnabled) {
+      // 3. In-app Telegram Mini App initData (checks tg.initData AND #tgWebAppData hash) — no redirect to web
+      const initData = getTelegramInitData();
+      if (initData.length > 0 && cfg.telegramWebAppVerifyEnabled) {
         try {
-          const session = await api.loginWithTelegramWebApp(tg.initData);
+          const session = await api.loginWithTelegramWebApp(initData);
           setStoredSessionToken(session.token);
           await applySessionState(session);
           return;
