@@ -25,7 +25,7 @@ export function AttendanceSheet({
 }: Props) {
   const isContribution = activity.category === 'contribution' || activity.attendanceMode === 'contribution';
   const totalSessions = Math.max(1, activity.quantity);
-  const records = activity.attendanceRecords || {};
+  const records = useMemo(() => activity.attendanceRecords || {}, [activity.attendanceRecords]);
 
   const filledSessionKeys = useMemo(() => {
     const set = new Set<string>();

@@ -1420,6 +1420,7 @@ export function App() {
 
       {attendanceActivity && (
         <AttendanceSheet
+          key={attendanceActivity.id}
           activity={attendanceActivity}
           roster={roster}
           currencyLabel={plan.currencyLabel || t.currencyShort}
