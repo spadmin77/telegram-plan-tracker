@@ -5,11 +5,9 @@ import {
   ClipboardList,
   Home,
   Lock,
-  Moon,
   PieChart,
   Settings,
   ShieldCheck,
-  Sun,
 } from 'lucide-react';
 import type {
   ActivitiesViewMode,
@@ -1141,41 +1139,6 @@ export function App() {
         </button>
 
         <div className="header-actions">
-          <div className="lang-toggle" role="group" aria-label={t.shareTab.languageLabel}>
-            <button
-              type="button"
-              className={`lang-btn ${lang === 'om' ? 'active' : ''}`}
-              aria-pressed={lang === 'om'}
-              onClick={() => {
-                hapticSelection();
-                setLang('om');
-              }}
-            >
-              OM
-            </button>
-            <button
-              type="button"
-              className={`lang-btn ${lang === 'en' ? 'active' : ''}`}
-              aria-pressed={lang === 'en'}
-              onClick={() => {
-                hapticSelection();
-                setLang('en');
-              }}
-            >
-              EN
-            </button>
-          </div>
-          <button
-            type="button"
-            className="icon-btn-header"
-            aria-label={t.shareTab.themeLabel}
-            onClick={() => {
-              hapticSelection();
-              setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-            }}
-          >
-            {theme === 'dark' ? <Sun size={17} aria-hidden="true" /> : <Moon size={17} aria-hidden="true" />}
-          </button>
           <button
             type="button"
             className={`avatar-btn role-ring-${activePlanSummary.role}`}
@@ -1247,9 +1210,6 @@ export function App() {
                 }}
                 onSelectSubPlan={(pid) => void handleSelectPlan(pid)}
                 onAddActivity={() => setSheetState({ open: true, activity: null })}
-                onEditMeta={() => setMetaOpen(true)}
-                onDownloadTemplate={() => void handleDownloadTemplate()}
-                onImportClick={() => importInputRef.current?.click()}
                 onSelectActivity={(a) => setSheetState({ open: true, activity: a })}
                 onNavigateTab={handleNavigateTab}
               />

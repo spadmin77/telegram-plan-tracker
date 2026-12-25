@@ -2855,10 +2855,10 @@ textarea:focus-visible {
   width: 100%;
   border: 0;
   background: transparent;
-  padding: 12px 13px;
+  padding: 9px 11px;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   text-align: left;
   color: var(--text);
 }

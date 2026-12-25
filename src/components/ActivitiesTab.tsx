@@ -166,21 +166,15 @@ export function ActivitiesTab({
             {canCreate ? t.planMeta.emptyPlanDesc : t.planMeta.emptyPlanUserDesc}
           </p>
           {canCreate && (
-            <div className="btn-stack" style={{ maxWidth: 300, margin: '0 auto' }}>
-              <button type="button" className="primary-btn compact-btn" onClick={onAddActivity}>
-                <Plus size={15} aria-hidden="true" />
-                {t.addActivity}
+            <div className="btn-row" style={{ maxWidth: 300, margin: '0 auto' }}>
+              <button type="button" className="secondary-btn compact-btn" onClick={onDownloadTemplate}>
+                <Download size={14} aria-hidden="true" />
+                {t.shareTab.downloadTemplateXlsx}
               </button>
-              <div className="btn-row">
-                <button type="button" className="secondary-btn compact-btn" onClick={onDownloadTemplate}>
-                  <Download size={14} aria-hidden="true" />
-                  {t.shareTab.downloadTemplateXlsx}
-                </button>
-                <button type="button" className="secondary-btn compact-btn" onClick={onImportClick}>
-                  <Upload size={14} aria-hidden="true" />
-                  {t.shareTab.importXlsx}
-                </button>
-              </div>
+              <button type="button" className="secondary-btn compact-btn" onClick={onImportClick}>
+                <Upload size={14} aria-hidden="true" />
+                {t.shareTab.importXlsx}
+              </button>
             </div>
           )}
         </div>

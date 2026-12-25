@@ -1,4 +1,4 @@
-import { AlertCircle, ChevronRight, CornerDownRight, Download, FileSpreadsheet, Plus, Settings2, Upload } from 'lucide-react';
+import { AlertCircle, ChevronRight, CornerDownRight, FileSpreadsheet, Plus } from 'lucide-react';
 import type { Language, PlanActivity, PlanDocument, PlanSummary, TabId } from '../types';
 import type { Strings } from '../lib/i18n';
 import { formatMoney, type PlanStats } from '../lib/format';
@@ -19,9 +19,6 @@ interface Props {
   onAddSubPlan: () => void;
   onSelectSubPlan: (planId: string) => void;
   onAddActivity: () => void;
-  onEditMeta: () => void;
-  onDownloadTemplate: () => void;
-  onImportClick: () => void;
   onSelectActivity: (activity: PlanActivity) => void;
   onNavigateTab: (tab: TabId, filterTbd?: boolean) => void;
 }
@@ -40,9 +37,6 @@ export function OverviewTab({
   onAddSubPlan,
   onSelectSubPlan,
   onAddActivity,
-  onEditMeta,
-  onDownloadTemplate,
-  onImportClick,
   onSelectActivity,
   onNavigateTab,
 }: Props) {
@@ -180,26 +174,10 @@ export function OverviewTab({
             {canManagePlan ? t.planMeta.emptyPlanDesc : t.planMeta.emptyPlanUserDesc}
           </p>
           {canManagePlan && (
-            <div className="btn-stack" style={{ maxWidth: 300, margin: '0 auto' }}>
-              <button type="button" className="primary-btn compact-btn" onClick={onAddActivity}>
-                <Plus size={16} aria-hidden="true" />
-                {t.addActivity}
-              </button>
-              <button type="button" className="secondary-btn compact-btn" onClick={onEditMeta}>
-                <Settings2 size={15} aria-hidden="true" />
-                {t.planMeta.editTitle}
-              </button>
-              <div className="btn-row">
-                <button type="button" className="secondary-btn compact-btn" onClick={onDownloadTemplate}>
-                  <Download size={14} aria-hidden="true" />
-                  {t.shareTab.downloadTemplateXlsx}
-                </button>
-                <button type="button" className="secondary-btn compact-btn" onClick={onImportClick}>
-                  <Upload size={14} aria-hidden="true" />
-                  {t.shareTab.importXlsx}
-                </button>
-              </div>
-            </div>
+            <button type="button" className="primary-btn compact-btn" onClick={onAddActivity}>
+              <Plus size={15} aria-hidden="true" />
+              {t.addActivity}
+            </button>
           )}
         </section>
       ) : (
