@@ -1290,6 +1290,7 @@ export function App() {
                 canImport={hasPerm('import_data')}
                 canReset={hasPerm('reset_plan')}
                 canViewReports={hasPerm('view_reports')}
+                canSendAnnouncements={hasPerm('send_announcements')}
                 lang={lang}
                 theme={theme}
                 t={t}

@@ -293,20 +293,50 @@ export function createBotService({
     return true;
   }
 
+  async function sendPrivateAnnouncementToUser(plan, userId, text, prefix = '') {
+    if (!enabled || !plan || !text || !isNumericTelegramId(String(userId))) return false;
+    const body = prefix ? `${prefix}\n\n${text}` : text;
+    const payload = {
+      chat_id: String(userId),
+      text: body.slice(0, 4000),
+    };
+    if (hasHttpsWebApp) {
+      payload.reply_markup = {
+        inline_keyboard: [[{ text: 'Open Plan App', web_app: { url: cleanUrl } }]],
+      };
+    }
+    try {
+      await tgCall('sendMessage', payload);
+      return true;
+    } catch (err) {
+      console.error(`Failed to DM user ${userId}:`, err.message);
+      return false;
+    }
+  }
+
+  async function broadcastPrivateToPlanMembers(db, plan, text, prefix = '') {
+    if (!enabled || !plan || !text) return { sent: 0, total: 0 };
+    const recipients = db.memberships
+      .filter((m) => m.planId === plan.id && m.status === 'approved' && isNumericTelegramId(m.userId))
+      .map((m) => m.userId);
+    const unique = [...new Set(recipients)];
+    let sent = 0;
+    for (const userId of unique) {
+      const ok = await sendPrivateAnnouncementToUser(plan, userId, text, prefix);
+      if (ok) sent++;
+    }
+    return { sent, total: unique.length };
+  }
+
   async function notifyUserMembershipChanged(plan, membership) {
     if (!enabled || !plan || !membership || !isNumericTelegramId(membership.userId)) return;
     try {
       if (membership.status === 'approved') {
-        const payload = {
-          chat_id: membership.userId,
-          text: `✅ You were approved to join "${plan.teamName}"!\n\nOpen the app to access this plan.`,
-        };
-        if (hasHttpsWebApp) {
-          payload.reply_markup = {
-            inline_keyboard: [[{ text: 'Open Plan App', web_app: { url: cleanUrl } }]],
-          };
+        // Upon first-time approval, only DM if there is a custom/urgent announcement set on the plan
+        const customText = String(plan.urgentAnnouncement || '').trim();
+        if (customText) {
+          await sendPrivateAnnouncementToUser(plan, membership.userId, customText, `📢 ${plan.teamName}`);
         }
-        await tgCall('sendMessage', payload);
       } else if (membership.status === 'blocked') {
         await tgCall('sendMessage', {
           chat_id: membership.userId,
@@ -976,6 +1006,8 @@ export function createBotService({
     buildMiniAppDirectLink,
     buildAddToGroupLink,
     postPlanCardToChat,
+    sendPrivateAnnouncementToUser,
+    broadcastPrivateToPlanMembers,
     isTelegramChatMember,
     isTelegramChatAdmin,
     notifySuperadminsOfCreatorRequest,

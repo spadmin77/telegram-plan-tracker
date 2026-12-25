@@ -2,6 +2,7 @@ import type {
   AttendanceEntry,
   AuthConfig,
   AuthUser,
+  ContributionReminderConfig,
   CreatePlanInput,
   JoinRequestItem,
   MemberStatus,
@@ -309,6 +310,51 @@ export const api = {
 
   unlinkPlanGroup(planId: string): Promise<{ ok: boolean }> {
     return request(`/api/plans/${encodeURIComponent(planId)}/group/unlink`, { method: 'POST' }, planId);
+  },
+
+  getPlanAnnouncements(planId: string): Promise<{
+    urgentAnnouncement: string;
+    announcementUpdatedAt: string | null;
+    contributionReminder: ContributionReminderConfig;
+  }> {
+    return request(`/api/plans/${encodeURIComponent(planId)}/announcements`, {}, planId);
+  },
+
+  savePlanAnnouncements(
+    planId: string,
+    payload: { urgentAnnouncement?: string; contributionReminder?: ContributionReminderConfig }
+  ): Promise<{
+    urgentAnnouncement: string;
+    announcementUpdatedAt: string | null;
+    contributionReminder: ContributionReminderConfig;
+  }> {
+    return request(
+      `/api/plans/${encodeURIComponent(planId)}/announcements`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      planId
+    );
+  },
+
+  sendUrgentAnnouncement(
+    planId: string,
+    text: string
+  ): Promise<{ ok: boolean; sent: number; total: number; urgentAnnouncement: string }> {
+    return request(
+      `/api/plans/${encodeURIComponent(planId)}/announcements/send`,
+      { method: 'POST', body: JSON.stringify({ text }) },
+      planId
+    );
+  },
+
+  sendContributionReminderNow(
+    planId: string,
+    message: string
+  ): Promise<{ ok: boolean; sent: number; total: number }> {
+    return request(
+      `/api/plans/${encodeURIComponent(planId)}/reminders/send`,
+      { method: 'POST', body: JSON.stringify({ message }) },
+      planId
+    );
   },
 
   rotateInviteCode(planId: string): Promise<{ inviteCode: string; inviteLink: string }> {

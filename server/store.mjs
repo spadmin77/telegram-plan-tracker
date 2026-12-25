@@ -100,6 +100,22 @@ function normalizePlan(planId, rawPlan) {
       typeof rawPlan?.linkedMessageId === 'number' && Number.isFinite(rawPlan.linkedMessageId)
         ? rawPlan.linkedMessageId
         : null,
+    urgentAnnouncement: String(rawPlan?.urgentAnnouncement || '').slice(0, 1000),
+    announcementUpdatedAt: rawPlan?.announcementUpdatedAt || null,
+    contributionReminder: {
+      enabled: Boolean(rawPlan?.contributionReminder?.enabled),
+      collectionDay:
+        Number.isInteger(Number(rawPlan?.contributionReminder?.collectionDay)) &&
+        Number(rawPlan?.contributionReminder?.collectionDay) >= 1 &&
+        Number(rawPlan?.contributionReminder?.collectionDay) <= 28
+          ? Number(rawPlan.contributionReminder.collectionDay)
+          : null,
+      customDate: /^\d{4}-\d{2}-\d{2}$/.test(String(rawPlan?.contributionReminder?.customDate || ''))
+        ? String(rawPlan.contributionReminder.customDate)
+        : '',
+      message: String(rawPlan?.contributionReminder?.message || '').slice(0, 600),
+      lastSentDate: String(rawPlan?.contributionReminder?.lastSentDate || '').slice(0, 10),
+    },
     defaultMemberPermissions: Array.isArray(rawPlan?.defaultMemberPermissions)
       ? sanitizeUserPermissions(rawPlan.defaultMemberPermissions)
       : [...DEFAULT_USER_PERMISSIONS],

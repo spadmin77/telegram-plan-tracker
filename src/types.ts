@@ -18,6 +18,7 @@ export type PermissionKey =
   | 'edit_budget'
   | 'view_reports'
   | 'create_subplan'
+  | 'send_announcements'
   | 'share_summary'
   | 'export_data'
   | 'import_data'
@@ -40,6 +41,7 @@ export const USER_CONFIGURABLE_PERMISSIONS: PermissionKey[] = [
   'edit_budget',
   'view_reports',
   'create_subplan',
+  'send_announcements',
   'share_summary',
   'export_data',
 ];
@@ -56,11 +58,20 @@ export const ALL_PERMISSIONS: PermissionKey[] = [
   'edit_budget',
   'view_reports',
   'create_subplan',
+  'send_announcements',
   'share_summary',
   'export_data',
   'import_data',
   'reset_plan',
 ];
+
+export interface ContributionReminderConfig {
+  enabled: boolean;
+  collectionDay: number | null;
+  customDate: string;
+  message: string;
+  lastSentDate?: string;
+}
 
 export interface AuthUser {
   telegramId: string;

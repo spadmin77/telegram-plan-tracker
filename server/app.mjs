@@ -253,6 +253,25 @@ function countFilledAttendanceSessions(activity) {
   return Math.min(activity.quantity || 0, filled);
 }
 
+function getEatDateInfo(nowMs = Date.now()) {
+  const eat = new Date(nowMs + 3 * 60 * 60 * 1000);
+  const y = eat.getUTCFullYear();
+  const m = eat.getUTCMonth() + 1;
+  const d = eat.getUTCDate();
+  const ymd = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const tomorrow = new Date(Date.UTC(y, m - 1, d + 1));
+  const tomorrowDay = tomorrow.getUTCDate();
+  return { ymd, day: d, tomorrowDay };
+}
+
+function shouldSendContributionReminderToday(reminder, eatInfo) {
+  if (!reminder?.enabled) return false;
+  if (reminder.lastSentDate === eatInfo.ymd) return false;
+  if (reminder.customDate && reminder.customDate === eatInfo.ymd) return true;
+  if (reminder.collectionDay && eatInfo.tomorrowDay === Number(reminder.collectionDay)) return true;
+  return false;
+}
+
 const VALID_ATTENDANCE_STATUSES = new Set(['present', 'absent', 'excused', 'paid', 'unpaid']);
 
 export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
@@ -383,6 +402,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     };
     db.memberships.push(membership);
     await persist(db);
+    if (isLinkedMember && String(plan.urgentAnnouncement || '').trim()) {
+      await botService.notifyUserMembershipChanged(plan, membership);
+    }
     return { plan, membership, existing: false, autoApproved: isLinkedMember };
   }
 
@@ -602,6 +624,41 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       const db = await store.load();
       await botService.handleUpdate(update, db);
       return sendJson(res, 200, { ok: true });
+    }
+
+    // Vercel Cron / automated daily check for monthly contribution reminders (day before collectionDay or customDate)
+    if (pathname === '/api/cron/reminders' && (method === 'GET' || method === 'POST')) {
+      const cronSecret = (env.CRON_SECRET || '').trim();
+      const authHeader = String(req.headers.authorization || '');
+      const isVercelCron = req.headers['x-vercel-cron'] === '1';
+      if (cronSecret) {
+        if (!safeEqualText(authHeader, `Bearer ${cronSecret}`)) {
+          return sendJson(res, 401, { error: 'Unauthorized cron request' });
+        }
+      } else if (!isVercelCron && env.VERCEL === '1') {
+        return sendJson(res, 401, { error: 'CRON_SECRET required' });
+      }
+      const cronDb = await store.load();
+      const eatInfo = getEatDateInfo();
+      let plansTriggered = 0;
+      let totalSent = 0;
+      for (const plan of Object.values(cronDb.plans)) {
+        if (!shouldSendContributionReminderToday(plan.contributionReminder, eatInfo)) continue;
+        const msg =
+          String(plan.contributionReminder.message || '').trim() ||
+          `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
+        const result = await botService.broadcastPrivateToPlanMembers(
+          cronDb,
+          plan,
+          msg,
+          `💰 Contribution Reminder — ${plan.teamName}`
+        );
+        plan.contributionReminder.lastSentDate = eatInfo.ymd;
+        plansTriggered++;
+        totalSent += result.sent;
+      }
+      if (plansTriggered > 0) await persist(cronDb);
+      return sendJson(res, 200, { ok: true, date: eatInfo.ymd, plansTriggered, totalSent });
     }
 
     // Public auth config
@@ -910,7 +967,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
     // Plan-scoped management routes: /api/plans/:planId/...
     const planMgmtMatch = pathname.match(
-      /^\/api\/plans\/([^/]+)\/(members|invite\/rotate|default-permissions|subplans-setting|group\/broadcast|group\/unlink|members\/([^/]+)\/(status|role|permissions))$/
+      /^\/api\/plans\/([^/]+)\/(members|invite\/rotate|default-permissions|subplans-setting|announcements|announcements\/send|reminders\/send|group\/broadcast|group\/unlink|members\/([^/]+)\/(status|role|permissions))$/
     );
     if (planMgmtMatch) {
       const planId = decodeURIComponent(planMgmtMatch[1]);
@@ -942,6 +999,116 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
           linkedChatType: ctx.plan.linkedChatType || '',
           defaultMemberPermissions: ctx.plan.defaultMemberPermissions,
         });
+      }
+
+      if (action === 'announcements' && method === 'GET') {
+        const ctx = await requireAuth(req, res, db);
+        if (!ctx) return;
+        const plan = db.plans[planId];
+        if (!plan) return sendJson(res, 404, { error: 'Plan not found' });
+        const membership = db.memberships.find((m) => m.planId === planId && m.userId === ctx.user.telegramId);
+        if (!hasPlanPermission(membership, plan.defaultMemberPermissions, 'send_announcements')) {
+          return sendJson(res, 403, { error: 'Permission required: send_announcements' });
+        }
+        return sendJson(res, 200, {
+          urgentAnnouncement: plan.urgentAnnouncement || '',
+          announcementUpdatedAt: plan.announcementUpdatedAt || null,
+          contributionReminder: plan.contributionReminder || {
+            enabled: false,
+            collectionDay: null,
+            customDate: '',
+            message: '',
+            lastSentDate: '',
+          },
+        });
+      }
+
+      if (action === 'announcements' && method === 'PATCH') {
+        const ctx = await requireAuth(req, res, db);
+        if (!ctx) return;
+        const plan = db.plans[planId];
+        if (!plan) return sendJson(res, 404, { error: 'Plan not found' });
+        const membership = db.memberships.find((m) => m.planId === planId && m.userId === ctx.user.telegramId);
+        if (!hasPlanPermission(membership, plan.defaultMemberPermissions, 'send_announcements')) {
+          return sendJson(res, 403, { error: 'Permission required: send_announcements' });
+        }
+        const body = await readJsonBody(req);
+        if (typeof body.urgentAnnouncement === 'string') {
+          plan.urgentAnnouncement = body.urgentAnnouncement.trim().slice(0, 1000);
+          plan.announcementUpdatedAt = plan.urgentAnnouncement ? new Date().toISOString() : null;
+        }
+        if (body.contributionReminder && typeof body.contributionReminder === 'object') {
+          const r = body.contributionReminder;
+          const dayNum = r.collectionDay === null || r.collectionDay === '' ? null : Number(r.collectionDay);
+          plan.contributionReminder = {
+            enabled: Boolean(r.enabled),
+            collectionDay: Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= 28 ? dayNum : null,
+            customDate: /^\d{4}-\d{2}-\d{2}$/.test(String(r.customDate || '')) ? String(r.customDate) : '',
+            message: String(r.message || '').trim().slice(0, 600),
+            lastSentDate: plan.contributionReminder?.lastSentDate || '',
+          };
+        }
+        plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        return sendJson(res, 200, {
+          urgentAnnouncement: plan.urgentAnnouncement,
+          announcementUpdatedAt: plan.announcementUpdatedAt,
+          contributionReminder: plan.contributionReminder,
+        });
+      }
+
+      if (action === 'announcements/send' && method === 'POST') {
+        const ctx = await requireAuth(req, res, db);
+        if (!ctx) return;
+        const plan = db.plans[planId];
+        if (!plan) return sendJson(res, 404, { error: 'Plan not found' });
+        const membership = db.memberships.find((m) => m.planId === planId && m.userId === ctx.user.telegramId);
+        if (!hasPlanPermission(membership, plan.defaultMemberPermissions, 'send_announcements')) {
+          return sendJson(res, 403, { error: 'Permission required: send_announcements' });
+        }
+        const body = await readJsonBody(req);
+        const text = typeof body.text === 'string' && body.text.trim()
+          ? body.text.trim().slice(0, 1000)
+          : String(plan.urgentAnnouncement || '').trim();
+        if (!text) return sendJson(res, 400, { error: 'Enter an announcement message first' });
+        plan.urgentAnnouncement = text;
+        plan.announcementUpdatedAt = new Date().toISOString();
+        await persist(db);
+        const result = await botService.broadcastPrivateToPlanMembers(
+          db,
+          plan,
+          text,
+          `📢 ${plan.teamName}`
+        );
+        return sendJson(res, 200, { ok: true, ...result, urgentAnnouncement: text });
+      }
+
+      if (action === 'reminders/send' && method === 'POST') {
+        const ctx = await requireAuth(req, res, db);
+        if (!ctx) return;
+        const plan = db.plans[planId];
+        if (!plan) return sendJson(res, 404, { error: 'Plan not found' });
+        const membership = db.memberships.find((m) => m.planId === planId && m.userId === ctx.user.telegramId);
+        if (!hasPlanPermission(membership, plan.defaultMemberPermissions, 'send_announcements')) {
+          return sendJson(res, 403, { error: 'Permission required: send_announcements' });
+        }
+        const body = await readJsonBody(req);
+        const msg = typeof body.message === 'string' && body.message.trim()
+          ? body.message.trim().slice(0, 600)
+          : String(plan.contributionReminder?.message || '').trim() ||
+            `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
+        const result = await botService.broadcastPrivateToPlanMembers(
+          db,
+          plan,
+          msg,
+          `💰 Contribution Reminder — ${plan.teamName}`
+        );
+        plan.contributionReminder = {
+          ...(plan.contributionReminder || {}),
+          lastSentDate: getEatDateInfo().ymd,
+        };
+        await persist(db);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       if (action === 'subplans-setting' && method === 'PATCH') {

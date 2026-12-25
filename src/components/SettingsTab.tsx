@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
+  Bell,
   Check,
   ChevronDown,
   ChevronUp,
@@ -22,7 +23,8 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import type { AuthUser, Language, PlanDocument, PlanSummary } from '../types';
+import type { AuthUser, ContributionReminderConfig, Language, PlanDocument, PlanSummary } from '../types';
+import { api } from '../lib/api';
 import type { Strings } from '../lib/i18n';
 import { buildTelegramSummaryText, formatMoney } from '../lib/format';
 import {
@@ -40,7 +42,7 @@ import {
 } from '../lib/reports';
 import { isRunningInTelegram } from '../lib/telegram';
 
-type SettingRowKey = 'plan' | 'invite' | 'reports' | 'share' | 'export' | 'appearance' | 'account';
+type SettingRowKey = 'plan' | 'invite' | 'announcements' | 'reports' | 'share' | 'export' | 'appearance' | 'account';
 
 interface Props {
   user: AuthUser;
@@ -59,6 +61,7 @@ interface Props {
   canImport: boolean;
   canReset: boolean;
   canViewReports: boolean;
+  canSendAnnouncements: boolean;
   lang: Language;
   theme: 'light' | 'dark';
   t: Strings;
@@ -93,6 +96,7 @@ export function SettingsTab({
   canImport,
   canReset,
   canViewReports,
+  canSendAnnouncements,
   lang,
   theme,
   t,
@@ -126,6 +130,28 @@ export function SettingsTab({
   }));
 
   const report = useMemo(() => buildPlanReport(plan, reportFilter), [plan, reportFilter]);
+
+  const [urgentText, setUrgentText] = useState('');
+  const [reminder, setReminder] = useState<ContributionReminderConfig>({
+    enabled: false,
+    collectionDay: 1,
+    customDate: '',
+    message: '',
+  });
+  const [annLoadedPlanId, setAnnLoadedPlanId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (openKey !== 'announcements' || !canSendAnnouncements) return;
+    if (annLoadedPlanId === activePlan.id) return;
+    api
+      .getPlanAnnouncements(activePlan.id)
+      .then((res) => {
+        setUrgentText(res.urgentAnnouncement || '');
+        setReminder(res.contributionReminder);
+        setAnnLoadedPlanId(activePlan.id);
+      })
+      .catch(() => {});
+  }, [openKey, canSendAnnouncements, activePlan.id, annLoadedPlanId]);
 
   const toggle = (key: SettingRowKey) => {
     setOpenKey((prev) => (prev === key ? null : key));
@@ -354,6 +380,159 @@ export function SettingsTab({
               )}
               <p className="field-hint" style={{ margin: 0 }}>
                 {t.adminTab.autoApproveHint}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {canSendAnnouncements && (
+        <div className="settings-list-item">
+          {renderRowHeader(
+            'announcements',
+            <Bell size={15} aria-hidden="true" />,
+            'Announcements & Reminders',
+            reminder.enabled && reminder.collectionDay ? `Day ${reminder.collectionDay}` : undefined
+          )}
+          {openKey === 'announcements' && (
+            <div className="settings-list-body">
+              <div className="field">
+                <label htmlFor="ann-urgent" className="field-label">
+                  Urgent / Approval Announcement
+                </label>
+                <textarea
+                  id="ann-urgent"
+                  className="field-textarea"
+                  placeholder="Sent to newly approved members and when you tap Send to All..."
+                  value={urgentText}
+                  onChange={(e) => setUrgentText(e.target.value)}
+                  maxLength={1000}
+                />
+              </div>
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    void runBusy('ann-save', async () => {
+                      await api.savePlanAnnouncements(activePlan.id, { urgentAnnouncement: urgentText });
+                      onToast('Announcement saved');
+                    })
+                  }
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="primary-btn compact-btn"
+                  disabled={busyKey !== null || !urgentText.trim()}
+                  onClick={() =>
+                    void runBusy('ann-send', async () => {
+                      const res = await api.sendUrgentAnnouncement(activePlan.id, urgentText);
+                      onToast(`Sent to ${res.sent}/${res.total} members`);
+                    })
+                  }
+                >
+                  <Send size={13} aria-hidden="true" />
+                  Send to All
+                </button>
+              </div>
+
+              <div className="switcher-divider" />
+
+              <label className="perm-toggle-row compact-perm-row" style={{ borderBottom: 0 }}>
+                <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
+                  Monthly contribution reminder
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={reminder.enabled}
+                  className={`switch switch-sm ${reminder.enabled ? 'on' : ''}`}
+                  onClick={() => setReminder((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                >
+                  <span className="switch-thumb" />
+                </button>
+              </label>
+
+              <div className="field-row">
+                <div className="field">
+                  <label htmlFor="rem-day" className="field-label">Collection day (1–28)</label>
+                  <input
+                    id="rem-day"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={2}
+                    className="field-input tabular"
+                    style={{ minHeight: 34, padding: '4px 8px' }}
+                    placeholder="e.g. 1"
+                    value={reminder.collectionDay ?? ''}
+                    onChange={(e) => {
+                      const d = e.target.value.replace(/\D/g, '');
+                      const n = d ? Math.min(28, Math.max(1, Number(d))) : null;
+                      setReminder((prev) => ({ ...prev, collectionDay: n }));
+                    }}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="rem-custom" className="field-label">Custom date</label>
+                  <input
+                    id="rem-custom"
+                    type="date"
+                    className="field-input tabular"
+                    style={{ minHeight: 34, padding: '4px 6px', fontSize: 12.5 }}
+                    value={reminder.customDate}
+                    onChange={(e) => setReminder((prev) => ({ ...prev, customDate: e.target.value }))}
+                  />
+                </div>
+              </div>
+
+              <div className="field">
+                <label htmlFor="rem-msg" className="field-label">Reminder message</label>
+                <input
+                  id="rem-msg"
+                  type="text"
+                  className="field-input"
+                  style={{ minHeight: 34, padding: '4px 8px' }}
+                  placeholder="Optional custom note..."
+                  value={reminder.message}
+                  onChange={(e) => setReminder((prev) => ({ ...prev, message: e.target.value }))}
+                  maxLength={600}
+                />
+              </div>
+
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    void runBusy('rem-save', async () => {
+                      await api.savePlanAnnouncements(activePlan.id, { contributionReminder: reminder });
+                      onToast('Reminder schedule saved');
+                    })
+                  }
+                >
+                  Save Schedule
+                </button>
+                <button
+                  type="button"
+                  className="primary-btn compact-btn"
+                  disabled={busyKey !== null}
+                  onClick={() =>
+                    void runBusy('rem-send', async () => {
+                      const res = await api.sendContributionReminderNow(activePlan.id, reminder.message);
+                      onToast(`Reminder sent to ${res.sent}/${res.total}`);
+                    })
+                  }
+                >
+                  <Send size={13} aria-hidden="true" />
+                  Send Now
+                </button>
+              </div>
+              <p className="field-hint" style={{ margin: 0 }}>
+                Auto-sends privately the day before your collection day (and on the custom date).
               </p>
             </div>
           )}
