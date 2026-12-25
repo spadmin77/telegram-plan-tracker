@@ -8,7 +8,6 @@ import {
   Moon,
   PieChart,
   Settings,
-  Share2,
   ShieldCheck,
   Sun,
 } from 'lucide-react';
@@ -59,7 +58,6 @@ import {
 import { OverviewTab } from './components/OverviewTab';
 import { ActivitiesTab } from './components/ActivitiesTab';
 import { BudgetTab } from './components/BudgetTab';
-import { ShareTab } from './components/ShareTab';
 import { AdminTab } from './components/AdminTab';
 import { SettingsTab } from './components/SettingsTab';
 import { ActivitySheet } from './components/ActivitySheet';
@@ -663,13 +661,6 @@ export function App() {
         icon: <PieChart size={20} aria-hidden="true" />,
         badge: statsTmp.tbdCount > 0 ? statsTmp.tbdCount : undefined,
       });
-    }
-    if (
-      hasPerm('share_summary') ||
-      hasPerm('export_data') ||
-      hasPerm('import_data')
-    ) {
-      items.push({ id: 'share', label: t.tabs.share, icon: <Share2 size={20} aria-hidden="true" /> });
     }
     if (isPlanAdminOrOwner) {
       items.push({
@@ -1302,23 +1293,6 @@ export function App() {
               />
             )}
 
-            {tab === 'share' &&
-              (hasPerm('share_summary') ||
-                hasPerm('export_data') ||
-                hasPerm('import_data')) && (
-                <ShareTab
-                  plan={plan}
-                  t={t}
-                  lang={lang}
-                  canShare={hasPerm('share_summary')}
-                  canExport={hasPerm('export_data')}
-                  canImport={hasPerm('import_data')}
-                  onImportClick={() => importInputRef.current?.click()}
-                  onSendToTelegram={handleSendToTelegram}
-                  onToast={showToast}
-                />
-              )}
-
             {tab === 'admin' && isPlanAdminOrOwner && (
               <AdminTab
                 currentUser={authUser}
@@ -1340,6 +1314,7 @@ export function App() {
               <SettingsTab
                 user={authUser}
                 activePlan={activePlanSummary}
+                plan={plan}
                 isPlanAdmin={Boolean(isPlanAdminOrOwner)}
                 isSubPlan={Boolean(activePlanSummary.parentPlanId)}
                 allowSubPlans={allowSubPlans}
@@ -1348,6 +1323,9 @@ export function App() {
                 addToGroupLink={addToGroupLink}
                 linkedChatTitle={linkedChatTitle}
                 linkedChatType={linkedChatType}
+                canShare={hasPerm('share_summary')}
+                canExport={hasPerm('export_data')}
+                canImport={hasPerm('import_data')}
                 canReset={hasPerm('reset_plan')}
                 lang={lang}
                 theme={theme}
@@ -1361,6 +1339,8 @@ export function App() {
                   setTheme(next);
                 }}
                 onEditMeta={() => setMetaOpen(true)}
+                onImportClick={() => importInputRef.current?.click()}
+                onSendToTelegram={handleSendToTelegram}
                 onRotateInvite={handleRotateInvite}
                 onToggleAllowSubPlans={handleToggleAllowSubPlans}
                 onPostToGroup={handlePostToGroup}
