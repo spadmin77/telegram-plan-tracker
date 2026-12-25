@@ -7,6 +7,7 @@ import {
   Lock,
   Moon,
   PieChart,
+  Settings,
   Share2,
   ShieldCheck,
   Sun,
@@ -60,6 +61,7 @@ import { ActivitiesTab } from './components/ActivitiesTab';
 import { BudgetTab } from './components/BudgetTab';
 import { ShareTab } from './components/ShareTab';
 import { AdminTab } from './components/AdminTab';
+import { SettingsTab } from './components/SettingsTab';
 import { ActivitySheet } from './components/ActivitySheet';
 import { AttendanceSheet } from './components/AttendanceSheet';
 import { AccountSheet } from './components/AccountSheet';
@@ -665,8 +667,7 @@ export function App() {
     if (
       hasPerm('share_summary') ||
       hasPerm('export_data') ||
-      hasPerm('import_data') ||
-      hasPerm('reset_plan')
+      hasPerm('import_data')
     ) {
       items.push({ id: 'share', label: t.tabs.share, icon: <Share2 size={20} aria-hidden="true" /> });
     }
@@ -678,6 +679,11 @@ export function App() {
         badge: totalPendingForActivePlan > 0 ? totalPendingForActivePlan : undefined,
       });
     }
+    items.push({
+      id: 'settings',
+      label: t.tabs.settings,
+      icon: <Settings size={20} aria-hidden="true" />,
+    });
     return items;
   }, [plan.activities, hasPerm, isPlanAdminOrOwner, totalPendingForActivePlan, t.tabs]);
 
@@ -699,7 +705,7 @@ export function App() {
     if (!navItems.some((item) => item.id === next)) return;
     hapticSelection();
     setTab(next);
-    if (next === 'admin' && isPlanAdminOrOwner && activePlanSummary && authUser) {
+    if ((next === 'admin' || next === 'settings') && isPlanAdminOrOwner && activePlanSummary && authUser) {
       void loadPlanAdminData(activePlanSummary.id, authUser.isSuperadmin);
     }
     if (next === 'budget' && scrollToTbd) {
@@ -1299,8 +1305,7 @@ export function App() {
             {tab === 'share' &&
               (hasPerm('share_summary') ||
                 hasPerm('export_data') ||
-                hasPerm('import_data') ||
-                hasPerm('reset_plan')) && (
+                hasPerm('import_data')) && (
                 <ShareTab
                   plan={plan}
                   t={t}
@@ -1308,12 +1313,7 @@ export function App() {
                   canShare={hasPerm('share_summary')}
                   canExport={hasPerm('export_data')}
                   canImport={hasPerm('import_data')}
-                  canReset={hasPerm('reset_plan')}
-                  canEditMeta={hasPerm('edit_activity')}
-                  onEditMeta={() => setMetaOpen(true)}
                   onImportClick={() => importInputRef.current?.click()}
-                  onResetPlan={() => void handleResetPlan()}
-                  onLogout={() => void handleLogout()}
                   onSendToTelegram={handleSendToTelegram}
                   onToast={showToast}
                 />
@@ -1323,6 +1323,24 @@ export function App() {
               <AdminTab
                 currentUser={authUser}
                 activePlanRole={activePlanSummary.role}
+                members={planMembers}
+                defaultMemberPermissions={defaultMemberPerms}
+                platformCreators={platformCreators}
+                t={t}
+                loading={adminLoading}
+                onUpdateDefaultPermissions={handleUpdateDefaultPermissions}
+                onUpdateMemberRole={handleUpdateMemberRole}
+                onUpdateMemberStatus={handleUpdateMemberStatus}
+                onUpdateMemberPermissions={handleUpdateMemberPermissions}
+                onSetCreatorStatus={handleSetCreatorStatus}
+              />
+            )}
+
+            {tab === 'settings' && (
+              <SettingsTab
+                user={authUser}
+                activePlan={activePlanSummary}
+                isPlanAdmin={Boolean(isPlanAdminOrOwner)}
                 isSubPlan={Boolean(activePlanSummary.parentPlanId)}
                 allowSubPlans={allowSubPlans}
                 inviteCode={inviteCode}
@@ -1330,20 +1348,25 @@ export function App() {
                 addToGroupLink={addToGroupLink}
                 linkedChatTitle={linkedChatTitle}
                 linkedChatType={linkedChatType}
-                members={planMembers}
-                defaultMemberPermissions={defaultMemberPerms}
-                platformCreators={platformCreators}
+                canReset={hasPerm('reset_plan')}
+                lang={lang}
+                theme={theme}
                 t={t}
-                loading={adminLoading}
+                onLanguageChange={(next) => {
+                  hapticSelection();
+                  setLang(next);
+                }}
+                onThemeChange={(next) => {
+                  hapticSelection();
+                  setTheme(next);
+                }}
+                onEditMeta={() => setMetaOpen(true)}
                 onRotateInvite={handleRotateInvite}
                 onToggleAllowSubPlans={handleToggleAllowSubPlans}
                 onPostToGroup={handlePostToGroup}
                 onUnlinkGroup={handleUnlinkGroup}
-                onUpdateDefaultPermissions={handleUpdateDefaultPermissions}
-                onUpdateMemberRole={handleUpdateMemberRole}
-                onUpdateMemberStatus={handleUpdateMemberStatus}
-                onUpdateMemberPermissions={handleUpdateMemberPermissions}
-                onSetCreatorStatus={handleSetCreatorStatus}
+                onResetPlan={() => void handleResetPlan()}
+                onLogout={() => void handleLogout()}
                 onToast={showToast}
               />
             )}

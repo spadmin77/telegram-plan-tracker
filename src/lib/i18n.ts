@@ -7,6 +7,7 @@ export interface Strings {
     budget: string;
     share: string;
     admin: string;
+    settings: string;
   };
   appSubtitle: string;
   yearPlan: string;
@@ -297,6 +298,15 @@ export interface Strings {
     unlinkGroupBtn: string;
     postedToGroup: string;
     groupUnlinked: string;
+    autoApproveHint: string;
+  };
+  settingsTab: {
+    title: string;
+    appearanceTitle: string;
+    lightMode: string;
+    darkMode: string;
+    accountTitle: string;
+    dangerTitle: string;
   };
 }
 
@@ -308,6 +318,7 @@ export const STRINGS: Record<Language, Strings> = {
       budget: 'Baasii',
       share: 'Baasuu',
       admin: 'Matrix',
+      settings: 'Qindaa’ina',
     },
     appSubtitle: 'Karoora Waggaa',
     yearPlan: 'Bara',
@@ -624,6 +635,15 @@ export const STRINGS: Record<Language, Strings> = {
       unlinkGroupBtn: 'Addaan baasi',
       postedToGroup: 'Buttoniin pin haaromfameera!',
       groupUnlinked: 'Gareen addaan ba’eera.',
+      autoApproveHint: 'Miseensonni garee walqabate keessa jiran hayyama malee ofumaan seenu.',
+    },
+    settingsTab: {
+      title: 'Qindaa’ina',
+      appearanceTitle: 'Bifa fi Afaan',
+      lightMode: 'Ifa',
+      darkMode: 'Dukkana',
+      accountTitle: 'Akkaawuntii',
+      dangerTitle: 'Karoora Qulqulleessi',
     },
   },
   en: {
@@ -633,6 +653,7 @@ export const STRINGS: Record<Language, Strings> = {
       budget: 'Budget',
       share: 'Export',
       admin: 'Matrix',
+      settings: 'Settings',
     },
     appSubtitle: 'Annual Plan',
     yearPlan: 'Year',
@@ -949,6 +970,15 @@ export const STRINGS: Record<Language, Strings> = {
       unlinkGroupBtn: 'Unlink',
       postedToGroup: 'Pinned button updated!',
       groupUnlinked: 'Group unlinked.',
+      autoApproveHint: 'Existing members of the linked group/channel join automatically without approval.',
+    },
+    settingsTab: {
+      title: 'Settings',
+      appearanceTitle: 'Appearance & Language',
+      lightMode: 'Light',
+      darkMode: 'Dark',
+      accountTitle: 'Account',
+      dangerTitle: 'Danger Zone',
     },
   },
 };

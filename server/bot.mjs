@@ -450,6 +450,20 @@ export function createBotService({
     return Boolean(actor && (actor.isSuperadmin || actor.creatorStatus === 'approved'));
   }
 
+  async function isTelegramChatMember(chatId, userId) {
+    if (!enabled || !chatId || !isNumericTelegramId(String(userId))) return false;
+    try {
+      const member = await tgCall('getChatMember', {
+        chat_id: chatId,
+        user_id: Number(userId),
+      });
+      const st = member?.status;
+      return st === 'creator' || st === 'administrator' || st === 'member' || st === 'restricted';
+    } catch {
+      return false;
+    }
+  }
+
   async function isTelegramChatAdmin(chatId, userId) {
     if (!enabled || !isNumericTelegramId(String(userId))) return false;
     try {
@@ -962,6 +976,8 @@ export function createBotService({
     buildMiniAppDirectLink,
     buildAddToGroupLink,
     postPlanCardToChat,
+    isTelegramChatMember,
+    isTelegramChatAdmin,
     notifySuperadminsOfCreatorRequest,
     notifyUserCreatorStatusChanged,
     notifyPlanApproversOfJoinRequest,

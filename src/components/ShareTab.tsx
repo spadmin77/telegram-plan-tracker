@@ -4,10 +4,7 @@ import {
   Copy,
   Download,
   FileDown,
-  LogOut,
-  RotateCcw,
   Send,
-  Settings2,
   Share2,
   Upload,
 } from 'lucide-react';
@@ -29,12 +26,7 @@ interface Props {
   canShare: boolean;
   canExport: boolean;
   canImport: boolean;
-  canReset: boolean;
-  canEditMeta: boolean;
-  onEditMeta: () => void;
   onImportClick: () => void;
-  onResetPlan: () => void;
-  onLogout: () => void;
   onSendToTelegram: (summary: string) => void;
   onToast: (message: string) => void;
 }
@@ -46,12 +38,7 @@ export function ShareTab({
   canShare,
   canExport,
   canImport,
-  canReset,
-  canEditMeta,
-  onEditMeta,
   onImportClick,
-  onResetPlan,
-  onLogout,
   onSendToTelegram,
   onToast,
 }: Props) {
@@ -234,43 +221,6 @@ export function ShareTab({
           </div>
         </section>
       )}
-
-      <section className="card compact-card">
-        <div className="btn-stack">
-          {canEditMeta && (
-            <button
-              type="button"
-              className="secondary-btn compact-btn"
-              style={{ width: '100%' }}
-              onClick={onEditMeta}
-            >
-              <Settings2 size={15} aria-hidden="true" />
-              {t.planMeta.editTitle}
-            </button>
-          )}
-          <div className="btn-row">
-            {canReset && (
-              <button
-                type="button"
-                className="danger-btn compact-btn"
-                onClick={onResetPlan}
-              >
-                <RotateCcw size={15} aria-hidden="true" />
-                {t.shareTab.resetButton}
-              </button>
-            )}
-            <button
-              type="button"
-              className="secondary-btn compact-btn"
-              style={!canReset ? { gridColumn: '1 / -1' } : undefined}
-              onClick={onLogout}
-            >
-              <LogOut size={15} aria-hidden="true" />
-              {t.auth.signOut}
-            </button>
-          </div>
-        </div>
-      </section>
     </>
   );
 }

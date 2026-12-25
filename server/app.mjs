@@ -351,20 +351,26 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return { plan, membership, existing: true };
     }
 
+    // Auto-approve members who are already in the plan's linked Telegram group/channel
+    const isLinkedMember = plan.linkedChatId
+      ? await botService.isTelegramChatMember(plan.linkedChatId, user.telegramId)
+      : false;
+    const now = new Date().toISOString();
+
     membership = {
       planId: plan.id,
       userId: user.telegramId,
       role: 'member',
-      status: 'pending',
+      status: isLinkedMember ? 'approved' : 'pending',
       customPermissions: null,
-      requestedAt: new Date().toISOString(),
-      approvedAt: null,
-      approvedBy: null,
+      requestedAt: now,
+      approvedAt: isLinkedMember ? now : null,
+      approvedBy: isLinkedMember ? 'linked-chat-auto' : null,
       lastNotifiedAt: 0,
     };
     db.memberships.push(membership);
     await persist(db);
-    return { plan, membership, existing: false };
+    return { plan, membership, existing: false, autoApproved: isLinkedMember };
   }
 
   async function setPlanMemberStatus(db, planId, targetUserId, nextStatus, actorId) {

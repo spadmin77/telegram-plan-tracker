@@ -213,7 +213,7 @@ export interface PlanDocument {
   defaultMemberPermissions?: PermissionKey[];
 }
 
-export type TabId = 'overview' | 'activities' | 'budget' | 'share' | 'admin';
+export type TabId = 'overview' | 'activities' | 'budget' | 'share' | 'admin' | 'settings';
 
 export type ActivityFilter = 'all' | 'budgeted' | 'free' | 'tbd' | 'completed';
 
