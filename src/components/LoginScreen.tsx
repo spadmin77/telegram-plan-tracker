@@ -146,9 +146,18 @@ export function LoginScreen({
               <p className="field-hint" style={{ textAlign: 'center', margin: 0 }}>
                 {t.auth.telegramHint}
               </p>
+              {config?.botUsername && (
+                <a
+                  href={`https://t.me/${config.botUsername}?startapp=open`}
+                  className="primary-btn compact-btn"
+                  style={{ width: '100%', textDecoration: 'none' }}
+                >
+                  Open in @{config.botUsername}
+                </a>
+              )}
               <button
                 type="button"
-                className="primary-btn compact-btn"
+                className="secondary-btn compact-btn"
                 style={{ width: '100%' }}
                 onClick={onRetry}
               >

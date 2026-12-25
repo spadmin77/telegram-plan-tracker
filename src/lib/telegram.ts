@@ -97,19 +97,48 @@ export function getTelegramWebApp(): TelegramWebApp | null {
   return tg;
 }
 
+const INIT_DATA_CACHE_KEY = 'tg_cached_init_data';
+
 export function getTelegramInitData(): string {
   const tg = getTelegramWebApp();
-  if (tg?.initData && tg.initData.length > 0) return tg.initData;
+  if (tg?.initData && tg.initData.length > 0) {
+    try {
+      window.sessionStorage.setItem(INIT_DATA_CACHE_KEY, tg.initData);
+    } catch {
+      // ignore
+    }
+    return tg.initData;
+  }
   try {
     const hash = window.location.hash.replace(/^#/, '');
     if (hash) {
       const fromHash = new URLSearchParams(hash).get('tgWebAppData');
-      if (fromHash && fromHash.length > 0) return fromHash;
+      if (fromHash && fromHash.length > 0) {
+        window.sessionStorage.setItem(INIT_DATA_CACHE_KEY, fromHash);
+        return fromHash;
+      }
     }
     const fromSearch = new URLSearchParams(window.location.search).get('tgWebAppData');
-    if (fromSearch && fromSearch.length > 0) return fromSearch;
+    if (fromSearch && fromSearch.length > 0) {
+      window.sessionStorage.setItem(INIT_DATA_CACHE_KEY, fromSearch);
+      return fromSearch;
+    }
+    const cached = window.sessionStorage.getItem(INIT_DATA_CACHE_KEY);
+    if (cached && cached.length > 0) return cached;
   } catch {
-    // ignore URL parse errors
+    // ignore URL/storage errors
+  }
+  return '';
+}
+
+export async function waitForTelegramInitData(timeoutMs = 700): Promise<string> {
+  const immediate = getTelegramInitData();
+  if (immediate.length > 0) return immediate;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    await new Promise((r) => window.setTimeout(r, 120));
+    const found = getTelegramInitData();
+    if (found.length > 0) return found;
   }
   return '';
 }

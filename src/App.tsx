@@ -47,13 +47,13 @@ import {
 import {
   applyTelegramThemeParams,
   confirmAction,
-  getTelegramInitData,
   getTelegramWebApp,
   hapticImpact,
   hapticNotify,
   hapticSelection,
   initTelegramApp,
   isRunningInTelegram,
+  waitForTelegramInitData,
 } from './lib/telegram';
 import { OverviewTab } from './components/OverviewTab';
 import { ActivitiesTab } from './components/ActivitiesTab';
@@ -392,8 +392,8 @@ export function App() {
         }
       }
 
-      // 3. In-app Telegram Mini App initData (checks tg.initData AND #tgWebAppData hash) — no redirect to web
-      const initData = getTelegramInitData();
+      // 3. In-app Telegram Mini App initData (checks tg.initData AND #tgWebAppData hash, with brief wait)
+      const initData = await waitForTelegramInitData(700);
       if (initData.length > 0 && cfg.telegramWebAppVerifyEnabled) {
         try {
           const session = await api.loginWithTelegramWebApp(initData);
@@ -403,6 +403,11 @@ export function App() {
         } catch (err) {
           setAuthError(err instanceof Error ? err.message : 'Telegram sign-in failed');
         }
+      } else if (isRunningInTelegram()) {
+        const platform = getTelegramWebApp()?.platform || 'unknown';
+        setAuthError(
+          `Telegram did not pass launch data (platform: ${platform}). Open via @${cfg.botUsername || 'plan_trackerbot'} → Plan App.`
+        );
       }
     } catch {
       setAuthError(t.auth.serverUnreachable);
