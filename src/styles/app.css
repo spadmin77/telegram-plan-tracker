@@ -3042,3 +3042,80 @@ textarea:focus-visible {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+/* Minimal returning-user splash & first-time guide */
+.splash-screen {
+  min-height: 100dvh;
+  max-width: 560px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.splash-mark {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--navy);
+  color: #fcd34d;
+  display: grid;
+  place-items: center;
+  box-shadow: var(--shadow-md);
+}
+
+.splash-title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.guide-icon-wrap {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  display: grid;
+  place-items: center;
+}
+
+.guide-title {
+  font-size: 15.5px;
+  font-weight: 800;
+  margin: 0;
+  color: var(--text);
+}
+
+.guide-desc {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  margin: 0;
+  max-width: 320px;
+}
+
+.guide-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.guide-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  transition: width 160ms ease, background 160ms ease;
+}
+
+.guide-dot.active {
+  width: 18px;
+  border-radius: 999px;
+  background: var(--accent);
+}

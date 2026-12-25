@@ -8,6 +8,7 @@ interface Props {
   config: AuthConfig | null;
   loading: boolean;
   signingIn: boolean;
+  returningUser?: boolean;
   error: string | null;
   lang: Language;
   theme: 'light' | 'dark';
@@ -29,6 +30,7 @@ export function LoginScreen({
   config,
   loading,
   signingIn,
+  returningUser = false,
   error,
   lang,
   theme,
@@ -114,13 +116,15 @@ export function LoginScreen({
       </header>
 
       <main className="login-main">
-        <section className="hero-card login-hero">
-          <div className="hero-eyebrow">
-            <span>{t.appSubtitle}</span>
-          </div>
-          <h1 className="login-heading">{t.auth.loginTitle}</h1>
-          <p className="login-sub">{t.auth.loginSubtitle}</p>
-        </section>
+        {!returningUser && (
+          <section className="hero-card login-hero">
+            <div className="hero-eyebrow">
+              <span>{t.appSubtitle}</span>
+            </div>
+            <h1 className="login-heading">{t.auth.loginTitle}</h1>
+            <p className="login-sub">{t.auth.loginSubtitle}</p>
+          </section>
+        )}
 
         {error && (
           <section className="card login-error" role="alert">

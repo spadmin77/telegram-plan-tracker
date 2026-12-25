@@ -66,9 +66,12 @@ import { LoginScreen } from './components/LoginScreen';
 import { GetStartedScreen } from './components/GetStartedScreen';
 import { PlanSwitcherSheet } from './components/PlanSwitcherSheet';
 import { CreatePlanSheet } from './components/CreatePlanSheet';
+import { UserGuideSheet } from './components/UserGuideSheet';
 
 const LANG_KEY = 'plan_tracker_lang';
 const THEME_KEY = 'plan_tracker_theme';
+const SIGNED_UP_KEY = 'plan_tracker_has_signed_up';
+const GUIDE_SEEN_PREFIX = 'plan_tracker_guide_seen_';
 
 function extractInitialInviteCode(): string {
   try {
@@ -159,6 +162,14 @@ export function App() {
   const [metaOpen, setMetaOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [hasSignedUpOnce, setHasSignedUpOnce] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SIGNED_UP_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
   const [attendanceActivity, setAttendanceActivity] = useState<PlanActivity | null>(null);
   const [roster, setRoster] = useState<RosterMember[]>([]);
   const [toast, setToast] = useState<string | null>(null);
@@ -326,6 +337,17 @@ export function App() {
       setJoinRequests(payload.joinRequests);
       setPendingByPlan(payload.pendingByPlan);
       setPendingCreatorsCount(payload.pendingCreatorsCount);
+
+      try {
+        window.localStorage.setItem(SIGNED_UP_KEY, '1');
+        setHasSignedUpOnce(true);
+        const guideKey = `${GUIDE_SEEN_PREFIX}${payload.user.telegramId}`;
+        if (!window.localStorage.getItem(guideKey)) {
+          setGuideOpen(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
 
       if (payload.plans.length === 0) {
         setActivePlanId(null);
@@ -1038,12 +1060,38 @@ export function App() {
     }
   };
 
+  const handleCloseGuide = useCallback(() => {
+    setGuideOpen(false);
+    if (!authUser) return;
+    try {
+      window.localStorage.setItem(`${GUIDE_SEEN_PREFIX}${authUser.telegramId}`, '1');
+    } catch {
+      // ignore
+    }
+  }, [authUser]);
+
+  if (!authUser && authLoading && (hasSignedUpOnce || Boolean(getStoredSessionToken()) || isRunningInTelegram())) {
+    return (
+      <div className="splash-screen" role="status" aria-live="polite">
+        <div className="splash-mark" aria-hidden="true">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none">
+            <rect x="4" y="4" width="16" height="16" rx="3" stroke="currentColor" strokeWidth="2.1" />
+            <path d="M4 10h16M10 10v10" stroke="currentColor" strokeWidth="2.1" />
+          </svg>
+        </div>
+        <div className="splash-title">Plan Tracker</div>
+        <div className="spinner" aria-hidden="true" />
+      </div>
+    );
+  }
+
   if (!authUser) {
     return (
       <LoginScreen
         config={authConfig}
         loading={authLoading}
         signingIn={signingIn}
+        returningUser={hasSignedUpOnce}
         error={authError}
         lang={lang}
         theme={theme}
@@ -1100,13 +1148,20 @@ export function App() {
             onClose={() => setCreatePlanOpen(false)}
           />
         )}
+        {guideOpen && <UserGuideSheet lang={lang} onClose={handleCloseGuide} />}
       </>
     );
   }
 
   const userInitials = getUserInitials(authUser.firstName, authUser.lastName);
   const hasOverlay =
-    sheetState.open || accountOpen || metaOpen || switcherOpen || createPlanOpen || Boolean(attendanceActivity);
+    sheetState.open ||
+    accountOpen ||
+    metaOpen ||
+    switcherOpen ||
+    createPlanOpen ||
+    guideOpen ||
+    Boolean(attendanceActivity);
 
   return (
     <div className="app-shell">
@@ -1317,6 +1372,7 @@ export function App() {
                 onPostToGroup={handlePostToGroup}
                 onUnlinkGroup={handleUnlinkGroup}
                 onResetPlan={() => void handleResetPlan()}
+                onOpenGuide={() => setGuideOpen(true)}
                 onLogout={() => void handleLogout()}
                 onToast={showToast}
               />
@@ -1432,6 +1488,8 @@ export function App() {
           }}
         />
       )}
+
+      {guideOpen && <UserGuideSheet lang={lang} onClose={handleCloseGuide} />}
     </div>
   );
 }

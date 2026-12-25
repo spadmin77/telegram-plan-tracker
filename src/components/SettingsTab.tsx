@@ -9,6 +9,7 @@ import {
   Download,
   FileDown,
   FileSpreadsheet,
+  HelpCircle,
   KeyRound,
   Link2,
   LogOut,
@@ -76,6 +77,7 @@ interface Props {
   onPostToGroup: () => Promise<void>;
   onUnlinkGroup: () => Promise<void>;
   onResetPlan: () => void;
+  onOpenGuide: () => void;
   onLogout: () => void;
   onToast: (message: string) => void;
 }
@@ -112,6 +114,7 @@ export function SettingsTab({
   onPostToGroup,
   onUnlinkGroup,
   onResetPlan,
+  onOpenGuide,
   onLogout,
   onToast,
 }: Props) {
@@ -1048,6 +1051,15 @@ export function SettingsTab({
               </span>
             </div>
             <div className="btn-row">
+              <button
+                type="button"
+                className="secondary-btn compact-btn"
+                style={{ gridColumn: '1 / -1' }}
+                onClick={onOpenGuide}
+              >
+                <HelpCircle size={14} aria-hidden="true" />
+                {lang === 'om' ? 'Qajeelfama Jalqabaa' : 'Quick Start Guide'}
+              </button>
               {canReset && (
                 <button type="button" className="danger-btn compact-btn" onClick={onResetPlan}>
                   <RotateCcw size={14} aria-hidden="true" />
