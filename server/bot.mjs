@@ -443,6 +443,26 @@ export function createBotService({
     await tgCall('answerCallbackQuery', { callback_query_id: queryId });
   }
 
+  function isApprovedPlanCreator(db, telegramId) {
+    const id = String(telegramId);
+    if (superadminIds.has(id)) return true;
+    const actor = db.users.find((u) => u.telegramId === id);
+    return Boolean(actor && (actor.isSuperadmin || actor.creatorStatus === 'approved'));
+  }
+
+  async function isTelegramChatAdmin(chatId, userId) {
+    if (!enabled || !isNumericTelegramId(String(userId))) return false;
+    try {
+      const member = await tgCall('getChatMember', {
+        chat_id: chatId,
+        user_id: Number(userId),
+      });
+      return member?.status === 'creator' || member?.status === 'administrator';
+    } catch {
+      return false;
+    }
+  }
+
   async function handleLinkPlanCommand(msg, fromId, rawCode, db) {
     const chat = msg.chat;
     const chatId = String(chat.id);
@@ -484,9 +504,16 @@ export function createBotService({
         }).catch(() => {});
         return;
       }
-      if (!isPlanApproverId(db, plan.id, fromId)) {
+      const isGroupAdmin = await isTelegramChatAdmin(chat.id, fromId);
+      if (!isGroupAdmin) {
         await dmError(
-          `🚫 Only the owner or an admin of "${plan.teamName}" can link it to "${chatTitle}".`
+          `🚫 Only the owner or an admin of "${chatTitle}" can link a plan here.`
+        );
+        return;
+      }
+      if (!isApprovedPlanCreator(db, fromId) || !isPlanApproverId(db, plan.id, fromId)) {
+        await dmError(
+          `🚫 You must be an approved Plan Creator and the owner/admin of "${plan.teamName}" to link it to "${chatTitle}".`
         );
         return;
       }
@@ -516,10 +543,33 @@ export function createBotService({
 
   async function handleMyChatMember(event, db) {
     const chat = event?.chat;
+    const oldStatus = event?.old_chat_member?.status;
     const newStatus = event?.new_chat_member?.status;
+    const actorId = event?.from?.id ? String(event.from.id) : '';
     if (!chat || (chat.type !== 'group' && chat.type !== 'supergroup' && chat.type !== 'channel')) {
       return;
     }
+
+    // When freshly added to a group/supergroup, enforce: group owner/admin + approved Plan Creator
+    const wasOut = !oldStatus || oldStatus === 'left' || oldStatus === 'kicked';
+    const isIn = newStatus === 'member' || newStatus === 'administrator';
+    if (wasOut && isIn && chat.type !== 'channel' && actorId) {
+      const isGroupAdmin = await isTelegramChatAdmin(chat.id, actorId);
+      const isCreator = isApprovedPlanCreator(db, actorId);
+      if (!isGroupAdmin || !isCreator) {
+        await tgCall('leaveChat', { chat_id: chat.id }).catch(() => {});
+        if (isNumericTelegramId(actorId)) {
+          await tgCall('sendMessage', {
+            chat_id: actorId,
+            text:
+              `🚫 @${cleanBotUsername || 'bot'} can only be added by a group owner/admin who is also an approved Plan Creator.\n` +
+              `Use /requestplan to request Plan Creator access first.`,
+          }).catch(() => {});
+        }
+        return;
+      }
+    }
+
     // Stay completely silent when added; only clean up state if removed/kicked.
     if (newStatus === 'left' || newStatus === 'kicked') {
       const chatId = String(chat.id);
