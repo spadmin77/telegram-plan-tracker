@@ -23,7 +23,7 @@ import {
   Upload,
   User,
 } from 'lucide-react';
-import type { AuthUser, ContributionReminderConfig, Language, PlanDocument, PlanSummary } from '../types';
+import type { AuthUser, ContributionReminderConfig, Language, PlanDocument, PlanSummary, RosterMember } from '../types';
 import { api } from '../lib/api';
 import type { Strings } from '../lib/i18n';
 import { buildTelegramSummaryText, formatMoney } from '../lib/format';
@@ -40,7 +40,7 @@ import {
   type ReportFilter,
   type ReportPeriod,
 } from '../lib/reports';
-import { isRunningInTelegram } from '../lib/telegram';
+import { getTelegramWebApp, isRunningInTelegram } from '../lib/telegram';
 
 type SettingRowKey = 'plan' | 'invite' | 'announcements' | 'reports' | 'share' | 'export' | 'appearance' | 'account';
 
@@ -139,19 +139,53 @@ export function SettingsTab({
     message: '',
   });
   const [annLoadedPlanId, setAnnLoadedPlanId] = useState<string | null>(null);
+  const [dmRoster, setDmRoster] = useState<RosterMember[]>([]);
+  const [dmSource, setDmSource] = useState<'announcement' | 'reminder'>('announcement');
 
   useEffect(() => {
     if (openKey !== 'announcements' || !canSendAnnouncements) return;
     if (annLoadedPlanId === activePlan.id) return;
-    api
-      .getPlanAnnouncements(activePlan.id)
-      .then((res) => {
+    Promise.all([
+      api.getPlanAnnouncements(activePlan.id),
+      api.getPlanRoster(activePlan.id).catch(() => ({ members: [] })),
+    ])
+      .then(([res, rosterRes]) => {
         setUrgentText(res.urgentAnnouncement || '');
         setReminder(res.contributionReminder);
+        setDmRoster(rosterRes.members.filter((m) => m.id !== user.telegramId));
         setAnnLoadedPlanId(activePlan.id);
       })
       .catch(() => {});
-  }, [openKey, canSendAnnouncements, activePlan.id, annLoadedPlanId]);
+  }, [openKey, canSendAnnouncements, activePlan.id, annLoadedPlanId, user.telegramId]);
+
+  const openPersonalDm = async (member: RosterMember) => {
+    const rawMsg =
+      dmSource === 'announcement'
+        ? urgentText.trim()
+        : reminder.message.trim() ||
+          `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
+    if (!rawMsg) {
+      onToast(dmSource === 'announcement' ? 'Enter an announcement first' : 'Enter a reminder message first');
+      return;
+    }
+    const tg = getTelegramWebApp();
+    if (member.username) {
+      const url = `https://t.me/${member.username}?text=${encodeURIComponent(rawMsg)}`;
+      if (tg?.openTelegramLink && isRunningInTelegram()) {
+        tg.openTelegramLink(url);
+      } else {
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }
+      return;
+    }
+    await copyText(rawMsg, 'Message copied — paste in chat');
+    const url = `tg://user?id=${member.id}`;
+    if (tg?.openTelegramLink && isRunningInTelegram()) {
+      tg.openTelegramLink(url);
+    } else {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  };
 
   const toggle = (key: SettingRowKey) => {
     setOpenKey((prev) => (prev === key ? null : key));
@@ -534,6 +568,56 @@ export function SettingsTab({
               <p className="field-hint" style={{ margin: 0 }}>
                 Auto-sends privately the day before your collection day (and on the custom date).
               </p>
+
+              <div className="switcher-divider" />
+
+              <div className="field-inline">
+                <span className="field-label">Send via Personal DM</span>
+                <div className="segmented segmented-2" style={{ width: 170 }}>
+                  <button
+                    type="button"
+                    className={`seg-btn ${dmSource === 'announcement' ? 'active' : ''}`}
+                    onClick={() => setDmSource('announcement')}
+                  >
+                    Urgent
+                  </button>
+                  <button
+                    type="button"
+                    className={`seg-btn ${dmSource === 'reminder' ? 'active' : ''}`}
+                    onClick={() => setDmSource('reminder')}
+                  >
+                    Reminder
+                  </button>
+                </div>
+              </div>
+
+              {dmRoster.length === 0 ? (
+                <p className="field-hint" style={{ margin: 0 }}>
+                  No other approved members in this plan yet.
+                </p>
+              ) : (
+                <div className="report-rows">
+                  {dmRoster.map((m) => (
+                    <div key={m.id} className="report-row">
+                      <span className="att-name">
+                        {m.name}
+                        {m.username ? (
+                          <span className="field-hint"> @{m.username}</span>
+                        ) : null}
+                      </span>
+                      <button
+                        type="button"
+                        className="preset-btn primary"
+                        style={{ height: 26, padding: '0 9px', flexShrink: 0 }}
+                        onClick={() => void openPersonalDm(m)}
+                      >
+                        <Send size={11} aria-hidden="true" />
+                        DM
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
