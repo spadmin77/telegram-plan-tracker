@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { AlertCircle, Moon, RefreshCw, Shield, Sun, User, UserCheck } from 'lucide-react';
 import type { AuthConfig, Language, TelegramWidgetUser } from '../types';
 import type { Strings } from '../lib/i18n';
-import { isRunningInTelegram } from '../lib/telegram';
+import { isRunningInTelegram, getTelegramWebApp } from '../lib/telegram';
 
 interface Props {
   config: AuthConfig | null;
@@ -147,13 +147,22 @@ export function LoginScreen({
                 {t.auth.telegramHint}
               </p>
               {config?.botUsername && (
-                <a
-                  href={`https://t.me/${config.botUsername}?startapp=open`}
+                <button
+                  type="button"
                   className="primary-btn compact-btn"
-                  style={{ width: '100%', textDecoration: 'none' }}
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    const url = `https://t.me/${config.botUsername}?startapp=open`;
+                    const tg = getTelegramWebApp();
+                    if (tg?.openTelegramLink) {
+                      tg.openTelegramLink(url);
+                    } else {
+                      window.location.href = url;
+                    }
+                  }}
                 >
                   Open in @{config.botUsername}
-                </a>
+                </button>
               )}
               <button
                 type="button"

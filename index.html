@@ -14,6 +14,16 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var h = window.location.hash ? window.location.hash.slice(1) : '';
+          var s = window.location.search ? window.location.search.slice(1) : '';
+          var d = new URLSearchParams(h).get('tgWebAppData') || new URLSearchParams(s).get('tgWebAppData');
+          if (d) window.sessionStorage.setItem('tg_cached_init_data', d);
+        } catch (e) {}
+      })();
+    </script>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
   </head>
   <body>

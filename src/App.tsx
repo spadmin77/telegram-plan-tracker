@@ -404,9 +404,12 @@ export function App() {
           setAuthError(err instanceof Error ? err.message : 'Telegram sign-in failed');
         }
       } else if (isRunningInTelegram()) {
-        const platform = getTelegramWebApp()?.platform || 'unknown';
+        const tg = getTelegramWebApp();
+        const platform = tg?.platform || 'unknown';
+        const hashKeys = [...new URLSearchParams(window.location.hash.replace(/^#/, '')).keys()].join(',') || 'none';
+        const qsKeys = [...new URLSearchParams(window.location.search).keys()].join(',') || 'none';
         setAuthError(
-          `Telegram did not pass launch data (platform: ${platform}). Open via @${cfg.botUsername || 'plan_trackerbot'} → Plan App.`
+          `No Telegram initData (platform: ${platform}, v: ${tg?.version || '?'}, hash: [${hashKeys}], qs: [${qsKeys}]).`
         );
       }
     } catch {
