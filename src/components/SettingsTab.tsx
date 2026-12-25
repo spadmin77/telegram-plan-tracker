@@ -68,6 +68,7 @@ interface Props {
   onLanguageChange: (lang: Language) => void;
   onThemeChange: (theme: 'light' | 'dark') => void;
   onEditMeta: () => void;
+  onAnnouncementSaved?: (text: string, updatedAt: string | null) => void;
   onImportClick: () => void;
   onSendToTelegram: (summary: string) => void;
   onRotateInvite: () => Promise<void>;
@@ -103,6 +104,7 @@ export function SettingsTab({
   onLanguageChange,
   onThemeChange,
   onEditMeta,
+  onAnnouncementSaved,
   onImportClick,
   onSendToTelegram,
   onRotateInvite,
@@ -459,7 +461,8 @@ export function SettingsTab({
                   disabled={busyKey !== null}
                   onClick={() =>
                     void runBusy('ann-save', async () => {
-                      await api.savePlanAnnouncements(activePlan.id, { urgentAnnouncement: urgentText });
+                      const saved = await api.savePlanAnnouncements(activePlan.id, { urgentAnnouncement: urgentText });
+                      onAnnouncementSaved?.(saved.urgentAnnouncement, saved.announcementUpdatedAt);
                       onToast('Announcement saved');
                     })
                   }

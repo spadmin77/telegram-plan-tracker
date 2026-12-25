@@ -1303,6 +1303,13 @@ export function App() {
                   setTheme(next);
                 }}
                 onEditMeta={() => setMetaOpen(true)}
+                onAnnouncementSaved={(text, updatedAt) =>
+                  setPlan((prev) => ({
+                    ...prev,
+                    urgentAnnouncement: text,
+                    announcementUpdatedAt: updatedAt,
+                  }))
+                }
                 onImportClick={() => importInputRef.current?.click()}
                 onSendToTelegram={handleSendToTelegram}
                 onRotateInvite={handleRotateInvite}

@@ -229,6 +229,8 @@ export interface PlanDocument {
   linkedChatTitle?: string;
   linkedChatType?: string;
   linkedChatId?: string | null;
+  urgentAnnouncement?: string;
+  announcementUpdatedAt?: string | null;
   role?: PlanRole;
   inviteCode?: string;
   defaultMemberPermissions?: PermissionKey[];

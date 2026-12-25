@@ -3015,3 +3015,30 @@ textarea:focus-visible {
   border-color: var(--accent);
   color: var(--accent-text);
 }
+
+/* Compact announcement bar at top of Overview */
+.overview-announcement {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-soft);
+  border: 1px solid rgba(201, 138, 18, 0.35);
+  color: var(--gold-text);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.overview-announcement-icon {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.overview-announcement-text {
+  min-width: 0;
+  flex: 1;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
