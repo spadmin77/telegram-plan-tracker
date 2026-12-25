@@ -140,7 +140,7 @@ export function SettingsTab({
   });
   const [annLoadedPlanId, setAnnLoadedPlanId] = useState<string | null>(null);
   const [dmRoster, setDmRoster] = useState<RosterMember[]>([]);
-  const [dmSource, setDmSource] = useState<'announcement' | 'reminder'>('announcement');
+  const [dmPickerOpen, setDmPickerOpen] = useState(false);
 
   useEffect(() => {
     if (openKey !== 'announcements' || !canSendAnnouncements) return;
@@ -158,22 +158,15 @@ export function SettingsTab({
       .catch(() => {});
   }, [openKey, canSendAnnouncements, activePlan.id, annLoadedPlanId, user.telegramId]);
 
-  const getPersonalDmText = () =>
-    dmSource === 'announcement'
-      ? urgentText.trim()
-      : reminder.message.trim() ||
-        `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
-
   const openPersonalDm = async (member: RosterMember) => {
-    const rawMsg = getPersonalDmText();
+    const rawMsg = urgentText.trim();
     if (!rawMsg) {
-      onToast(dmSource === 'announcement' ? 'Enter an announcement first' : 'Enter a reminder message first');
+      onToast('Enter an announcement first');
       return;
     }
     const tg = getTelegramWebApp();
     const cleanHandle = (member.username || '').trim().replace(/^@/, '');
     if (cleanHandle) {
-      // Also copy as fallback in case the Telegram client ignores ?text= when an existing chat/draft exists
       await copyText(rawMsg, 'Opening DM (text also copied)');
       const url = `https://t.me/${cleanHandle}?text=${encodeURIComponent(rawMsg)}`;
       if (tg?.openTelegramLink && isRunningInTelegram()) {
@@ -185,6 +178,22 @@ export function SettingsTab({
     }
     await copyText(rawMsg, 'Message copied — paste in chat');
     window.location.href = `tg://user?id=${encodeURIComponent(member.id)}`;
+  };
+
+  const handleDmSendClick = () => {
+    if (!urgentText.trim()) {
+      onToast('Enter an announcement first');
+      return;
+    }
+    if (dmRoster.length === 0) {
+      onToast('No other approved members in this plan yet.');
+      return;
+    }
+    if (dmRoster.length === 1) {
+      void openPersonalDm(dmRoster[0]);
+      return;
+    }
+    setDmPickerOpen((prev) => !prev);
   };
 
   const toggle = (key: SettingRowKey) => {
@@ -437,7 +446,7 @@ export function SettingsTab({
                 <textarea
                   id="ann-urgent"
                   className="field-textarea"
-                  placeholder="Sent to newly approved members and when you tap Send to All..."
+                  placeholder="Sent to newly approved members and when you tap DM Send..."
                   value={urgentText}
                   onChange={(e) => setUrgentText(e.target.value)}
                   maxLength={1000}
@@ -461,17 +470,36 @@ export function SettingsTab({
                   type="button"
                   className="primary-btn compact-btn"
                   disabled={busyKey !== null || !urgentText.trim()}
-                  onClick={() =>
-                    void runBusy('ann-send', async () => {
-                      const res = await api.sendUrgentAnnouncement(activePlan.id, urgentText);
-                      onToast(`Sent to ${res.sent}/${res.total} members`);
-                    })
-                  }
+                  onClick={handleDmSendClick}
                 >
                   <Send size={13} aria-hidden="true" />
-                  Send to All
+                  DM Send
                 </button>
               </div>
+              {dmPickerOpen && dmRoster.length > 1 && (
+                <div className="report-rows">
+                  {dmRoster.map((m) => (
+                    <div key={m.id} className="report-row">
+                      <span className="att-name">
+                        {m.name}
+                        {m.username ? (
+                          <span className="field-hint"> @{m.username.replace(/^@/, '')}</span>
+                        ) : null}
+                      </span>
+                      <button
+                        type="button"
+                        className="preset-btn primary"
+                        disabled={!urgentText.trim()}
+                        style={{ height: 26, padding: '0 9px', flexShrink: 0 }}
+                        onClick={() => void openPersonalDm(m)}
+                      >
+                        <Send size={11} aria-hidden="true" />
+                        DM
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               <div className="switcher-divider" />
 
@@ -568,80 +596,6 @@ export function SettingsTab({
               <p className="field-hint" style={{ margin: 0 }}>
                 Auto-sends privately the day before your collection day (and on the custom date).
               </p>
-
-              <div className="switcher-divider" />
-
-              <div className="field-inline">
-                <span className="field-label">Send via Personal DM</span>
-                <div className="segmented segmented-2" style={{ width: 170 }}>
-                  <button
-                    type="button"
-                    className={`seg-btn ${dmSource === 'announcement' ? 'active' : ''}`}
-                    onClick={() => setDmSource('announcement')}
-                  >
-                    Urgent
-                  </button>
-                  <button
-                    type="button"
-                    className={`seg-btn ${dmSource === 'reminder' ? 'active' : ''}`}
-                    onClick={() => setDmSource('reminder')}
-                  >
-                    Reminder
-                  </button>
-                </div>
-              </div>
-
-              {dmRoster.length === 0 ? (
-                <p className="field-hint" style={{ margin: 0 }}>
-                  No other approved members in this plan yet.
-                </p>
-              ) : (
-                <>
-                  {getPersonalDmText() ? (
-                    <div
-                      className="field-hint"
-                      style={{
-                        background: 'var(--surface)',
-                        border: '1px solid var(--border)',
-                        borderRadius: 8,
-                        padding: '6px 8px',
-                        whiteSpace: 'pre-wrap',
-                        wordBreak: 'break-word',
-                      }}
-                    >
-                      {getPersonalDmText()}
-                    </div>
-                  ) : (
-                    <p className="field-hint" style={{ margin: 0, color: 'var(--danger)' }}>
-                      {dmSource === 'announcement'
-                        ? 'Type an urgent announcement above before tapping DM.'
-                        : 'Type a reminder message above before tapping DM.'}
-                    </p>
-                  )}
-                  <div className="report-rows">
-                    {dmRoster.map((m) => (
-                      <div key={m.id} className="report-row">
-                        <span className="att-name">
-                          {m.name}
-                          {m.username ? (
-                            <span className="field-hint"> @{m.username.replace(/^@/, '')}</span>
-                          ) : null}
-                        </span>
-                        <button
-                          type="button"
-                          className="preset-btn primary"
-                          disabled={!getPersonalDmText()}
-                          style={{ height: 26, padding: '0 9px', flexShrink: 0 }}
-                          onClick={() => void openPersonalDm(m)}
-                        >
-                          <Send size={11} aria-hidden="true" />
-                          DM
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              )}
             </div>
           )}
         </div>
