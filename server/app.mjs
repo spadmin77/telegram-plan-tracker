@@ -1336,8 +1336,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     if (pathname === '/api/plan/roster' && method === 'GET') {
       const ctx = await requirePlanMembership(req, res, db);
       if (!ctx) return;
+      const isAdmin = isPlanAdmin(ctx.membership);
       const members = db.memberships
-        .filter((m) => m.planId === ctx.plan.id && m.status === 'approved')
+        .filter((m) => m.planId === ctx.plan.id && m.status === 'approved' && (isAdmin || m.userId === ctx.user.telegramId))
         .map((m) => {
           const u = db.users.find((x) => x.telegramId === m.userId);
           const name = [u?.firstName, u?.lastName].filter(Boolean).join(' ').trim() || 'Member';
@@ -1356,7 +1357,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       const subRoute = actMatch[2] || '';
 
       if (subRoute === '/attendance' && method === 'PUT') {
-        const ctx = await requirePlanPermission(req, res, db, 'manage_attendance');
+        const ctx = await requirePlanAdmin(req, res, db);
         if (!ctx) return;
         const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });

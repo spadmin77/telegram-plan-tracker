@@ -477,8 +477,21 @@ export function formatPlanSummary(plan, membership) {
 export function formatPlanForMember(plan, membership) {
   const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
   const { inviteCode, defaultMemberPermissions, linkedChatId, linkedMessageId, ...rest } = plan;
+  const activities = isAdmin
+    ? rest.activities
+    : (Array.isArray(rest.activities) ? rest.activities : []).map((act) => {
+        if (!act?.attendanceRecords || typeof act.attendanceRecords !== 'object') return act;
+        const ownRecords = {};
+        for (const [dateKey, entries] of Object.entries(act.attendanceRecords)) {
+          if (entries && typeof entries === 'object' && entries[membership.userId]) {
+            ownRecords[dateKey] = { [membership.userId]: entries[membership.userId] };
+          }
+        }
+        return { ...act, attendanceRecords: ownRecords };
+      });
   return {
     ...rest,
+    activities,
     parentPlanId: plan.parentPlanId || null,
     allowSubPlans: Boolean(plan.allowSubPlans) && !plan.parentPlanId,
     linkedChatTitle: plan.linkedChatTitle || '',

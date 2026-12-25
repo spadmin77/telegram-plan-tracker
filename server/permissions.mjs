@@ -4,6 +4,7 @@ export const ADMIN_ONLY_PERMISSIONS = [
   'create_activity',
   'edit_activity',
   'delete_activity',
+  'manage_attendance',
   'import_data',
   'reset_plan',
 ];
@@ -12,7 +13,6 @@ export const USER_CONFIGURABLE_PERMISSIONS = [
   'view_overview',
   'view_activities',
   'track_progress',
-  'manage_attendance',
   'view_budget',
   'edit_budget',
   'view_reports',

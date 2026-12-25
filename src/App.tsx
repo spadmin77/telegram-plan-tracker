@@ -1423,7 +1423,7 @@ export function App() {
           activity={attendanceActivity}
           roster={roster}
           currencyLabel={plan.currencyLabel || t.currencyShort}
-          canEdit={hasPerm('manage_attendance') || hasPerm('edit_activity')}
+          canEdit={Boolean(isPlanAdminOrOwner)}
           t={t}
           onSave={handleSaveAttendance}
           onClose={() => setAttendanceActivity(null)}
