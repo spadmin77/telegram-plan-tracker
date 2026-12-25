@@ -1489,7 +1489,16 @@ export function App() {
         />
       )}
 
-      {guideOpen && <UserGuideSheet lang={lang} onClose={handleCloseGuide} />}
+      {guideOpen && (
+        <UserGuideSheet
+          lang={lang}
+          onNavigate={(next) => {
+            if (navItems.some((item) => item.id === next)) setTab(next);
+          }}
+          onOpenSwitcher={() => setSwitcherOpen(true)}
+          onClose={handleCloseGuide}
+        />
+      )}
     </div>
   );
 }
