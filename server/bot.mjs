@@ -455,15 +455,42 @@ export function createBotService({
       });
       return;
     }
-    // Best-effort delete of the command message so the invite code stays hidden
-    if (msg.message_id) {
-      await tgCall('deleteMessage', { chat_id: chat.id, message_id: msg.message_id }).catch(() => {});
-    }
+
+    const dmError = async (text) => {
+      if (isNumericTelegramId(fromId) && fromId !== '1087968824') {
+        await tgCall('sendMessage', { chat_id: fromId, text }).catch(() => {});
+      }
+    };
+
     const code = normalizeInviteCode(rawCode);
-    if (!code || code.length < 8) return;
+    if (!code || code.length < 8) {
+      await dmError(
+        `⚠️ /linkplan needs your 8-character invite code.\nExample: /linkplan K7M9-P2QX\nFind it in Matrix → Invite Code & Link.`
+      );
+      return;
+    }
     const plan = Object.values(db.plans).find((p) => normalizeInviteCode(p.inviteCode) === code);
-    if (!plan) return;
-    if (chatType !== 'channel' && !isPlanApproverId(db, plan.id, fromId)) return;
+    if (!plan) {
+      await dmError(
+        `⚠️ Invite code "${code}" was not found.\nCheck the current code in Matrix → Invite Code & Link (codes change if rotated).`
+      );
+      return;
+    }
+    if (chatType !== 'channel') {
+      if (fromId === '1087968824' || msg.sender_chat?.id === chat.id) {
+        await tgCall('sendMessage', {
+          chat_id: chat.id,
+          text: '⚠️ Cannot verify Anonymous Admin. Send /linkplan from your personal account (disable "Remain Anonymous" briefly).',
+        }).catch(() => {});
+        return;
+      }
+      if (!isPlanApproverId(db, plan.id, fromId)) {
+        await dmError(
+          `🚫 Only the owner or an admin of "${plan.teamName}" can link it to "${chatTitle}".`
+        );
+        return;
+      }
+    }
 
     const sameChat = plan.linkedChatId === chatId;
     plan.linkedChatId = chatId;
@@ -471,7 +498,19 @@ export function createBotService({
     plan.linkedChatType = chatType.slice(0, 20);
     if (!sameChat) plan.linkedMessageId = null;
     plan.updatedAt = new Date().toISOString();
-    await postPlanCardToChat(chat.id, plan);
+
+    const posted = await postPlanCardToChat(chat.id, plan);
+    if (!posted) {
+      await dmError(
+        `⚠️ Could not post the "Open Plan" button in "${chatTitle}". Make sure @${cleanBotUsername || 'bot'} has permission to send messages there.`
+      );
+      return;
+    }
+
+    // Delete /linkplan only AFTER the pinned launcher is posted, so the invite code stays hidden
+    if (msg.message_id) {
+      await tgCall('deleteMessage', { chat_id: chat.id, message_id: msg.message_id }).catch(() => {});
+    }
     await persist(db);
   }
 
@@ -545,7 +584,8 @@ export function createBotService({
 
     // /linkplan <INVITE_CODE> binds a group/channel to a plan and silently pins the minimal launcher
     if (cmd === '/linkplan') {
-      await handleLinkPlanCommand(msg, fromId, arg1, db);
+      const rawArg = text.slice(rawCmd.length).trim();
+      await handleLinkPlanCommand(msg, fromId, rawArg, db);
       return;
     }
 
