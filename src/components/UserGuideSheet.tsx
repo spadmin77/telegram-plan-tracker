@@ -65,10 +65,11 @@ export function UserGuideSheet({ lang, onNavigate, onOpenSwitcher, onClose }: Pr
   const Icon = current.icon;
   const isLast = stepIdx === steps.length - 1;
 
-  // Automatically jump the underlying view to the page being described
+  // Automatically jump the underlying view when the active step changes
   useEffect(() => {
     onNavigate?.(current.tab);
-  }, [current.tab, onNavigate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepIdx]);
 
   const handleJump = () => {
     onNavigate?.(current.tab);
