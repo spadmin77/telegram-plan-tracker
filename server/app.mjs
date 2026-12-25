@@ -848,13 +848,14 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         : null;
 
       let parentPlan = null;
+      let parentMembership = null;
       if (parentPlanId) {
         parentPlan = db.plans[parentPlanId];
         if (!parentPlan) return sendJson(res, 404, { error: 'Parent plan not found' });
         if (parentPlan.parentPlanId) {
           return sendJson(res, 400, { error: 'Sub-plans can only be added under a main plan' });
         }
-        const parentMembership = db.memberships.find(
+        parentMembership = db.memberships.find(
           (m) => m.planId === parentPlanId && m.userId === ctx.user.telegramId
         );
         if (!parentMembership || parentMembership.status !== 'approved') {
@@ -877,8 +878,28 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         });
       }
 
+      const rawAssignee =
+        typeof body.assigneeUserId === 'string' && body.assigneeUserId.trim()
+          ? body.assigneeUserId.trim()
+          : '';
+      let assignedOwnerId = ctx.user.telegramId;
+      if (rawAssignee && rawAssignee !== ctx.user.telegramId) {
+        if (!parentPlan || !isPlanAdmin(parentMembership)) {
+          return sendJson(res, 403, {
+            error: 'Only the main plan owner or admin can assign a sub-plan to a member',
+          });
+        }
+        const targetMem = db.memberships.find(
+          (m) => m.planId === parentPlan.id && m.userId === rawAssignee && m.status === 'approved'
+        );
+        if (!targetMem) {
+          return sendJson(res, 400, { error: 'Assigned user must be an approved member of the main plan' });
+        }
+        assignedOwnerId = rawAssignee;
+      }
+
       const ownedCount = db.memberships.filter(
-        (m) => m.userId === ctx.user.telegramId && m.role === 'owner'
+        (m) => m.userId === assignedOwnerId && m.role === 'owner'
       ).length;
       if (ownedCount >= 50) {
         return sendJson(res, 400, { error: 'Maximum of 50 plans per creator reached' });
@@ -893,13 +914,13 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         title: body.title,
         yearLabel: body.yearLabel || parentPlan?.yearLabel,
         currencyLabel: body.currencyLabel || parentPlan?.currencyLabel,
-        creatorId: ctx.user.telegramId,
+        creatorId: assignedOwnerId,
         parentPlanId,
       });
 
-      const membership = {
+      const ownerMembership = {
         planId: plan.id,
-        userId: ctx.user.telegramId,
+        userId: assignedOwnerId,
         role: 'owner',
         status: 'approved',
         customPermissions: null,
@@ -910,10 +931,32 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       };
 
       db.plans[plan.id] = plan;
-      db.memberships.push(membership);
+      db.memberships.push(ownerMembership);
+
+      // Keep the creating admin connected as admin if they assigned the sub-plan to someone else
+      let callerMembership = ownerMembership;
+      if (assignedOwnerId !== ctx.user.telegramId) {
+        callerMembership = {
+          planId: plan.id,
+          userId: ctx.user.telegramId,
+          role: 'admin',
+          status: 'approved',
+          customPermissions: null,
+          requestedAt: plan.createdAt,
+          approvedAt: plan.createdAt,
+          approvedBy: ctx.user.telegramId,
+          lastNotifiedAt: 0,
+        };
+        db.memberships.push(callerMembership);
+      }
 
       // Keep main plan owner connected as admin of any sub-plan created under their plan
-      if (parentPlan && parentPlan.creatorId && parentPlan.creatorId !== ctx.user.telegramId) {
+      if (
+        parentPlan &&
+        parentPlan.creatorId &&
+        parentPlan.creatorId !== assignedOwnerId &&
+        parentPlan.creatorId !== ctx.user.telegramId
+      ) {
         db.memberships.push({
           planId: plan.id,
           userId: parentPlan.creatorId,
@@ -930,8 +973,8 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       await persist(db);
 
       return sendJson(res, 201, {
-        plan: formatPlanForMember(plan, membership),
-        planSummary: formatPlanSummary(plan, membership),
+        plan: formatPlanForMember(plan, callerMembership),
+        planSummary: formatPlanSummary(plan, callerMembership),
       });
     }
 

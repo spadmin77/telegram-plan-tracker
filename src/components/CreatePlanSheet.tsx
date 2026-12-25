@@ -1,22 +1,33 @@
 import { useState } from 'react';
 import { X } from 'lucide-react';
-import type { CreatePlanInput } from '../types';
+import type { CreatePlanInput, RosterMember } from '../types';
 import type { Strings } from '../lib/i18n';
 
 interface Props {
   t: Strings;
   submitting: boolean;
   parentPlan?: { id: string; teamName: string; organization?: string; yearLabel?: string; currencyLabel?: string } | null;
+  assignableMembers?: RosterMember[];
+  currentUserId?: string;
   onCreate: (input: CreatePlanInput) => Promise<void>;
   onClose: () => void;
 }
 
-export function CreatePlanSheet({ t, submitting, parentPlan = null, onCreate, onClose }: Props) {
+export function CreatePlanSheet({
+  t,
+  submitting,
+  parentPlan = null,
+  assignableMembers = [],
+  currentUserId = '',
+  onCreate,
+  onClose,
+}: Props) {
   const [teamName, setTeamName] = useState('');
   const [organization, setOrganization] = useState(parentPlan?.organization || '');
   const [title, setTitle] = useState('');
   const [yearLabel, setYearLabel] = useState(parentPlan?.yearLabel || String(new Date().getFullYear()));
   const [currencyLabel, setCurrencyLabel] = useState(parentPlan?.currencyLabel || 'ETB');
+  const [assigneeUserId, setAssigneeUserId] = useState(currentUserId);
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -34,6 +45,9 @@ export function CreatePlanSheet({ t, submitting, parentPlan = null, onCreate, on
       yearLabel: yearLabel.trim() || String(new Date().getFullYear()),
       currencyLabel: currencyLabel.trim() || 'ETB',
       ...(parentPlan ? { parentPlanId: parentPlan.id } : {}),
+      ...(parentPlan && assigneeUserId && assigneeUserId !== currentUserId
+        ? { assigneeUserId }
+        : {}),
     });
   };
 
@@ -78,6 +92,30 @@ export function CreatePlanSheet({ t, submitting, parentPlan = null, onCreate, on
             />
             {error && <span className="field-error">{error}</span>}
           </div>
+
+          {parentPlan && assignableMembers.length > 0 && (
+            <div className="field">
+              <label htmlFor="cp-assignee" className="field-label">
+                Assign to member
+              </label>
+              <select
+                id="cp-assignee"
+                className="field-select"
+                value={assigneeUserId}
+                onChange={(e) => setAssigneeUserId(e.target.value)}
+              >
+                <option value={currentUserId}>Myself</option>
+                {assignableMembers
+                  .filter((m) => m.id !== currentUserId)
+                  .map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                      {m.username ? ` (@${m.username})` : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           <div className="field">
             <label htmlFor="cp-org" className="field-label">

@@ -158,6 +158,7 @@ export interface CreatePlanInput {
   yearLabel?: string;
   currencyLabel?: string;
   parentPlanId?: string | null;
+  assigneeUserId?: string;
 }
 
 export interface TelegramWidgetUser {

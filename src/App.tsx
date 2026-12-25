@@ -118,6 +118,20 @@ export function App() {
   const [platformCreators, setPlatformCreators] = useState<AuthUser[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
   const [subPlanParent, setSubPlanParent] = useState<PlanSummary | null>(null);
+  const [subPlanMembers, setSubPlanMembers] = useState<RosterMember[]>([]);
+
+  const openCreateSubPlanSheet = useCallback((parent: PlanSummary) => {
+    setSubPlanParent(parent);
+    setSubPlanMembers([]);
+    setSwitcherOpen(false);
+    setCreatePlanOpen(true);
+    if (parent.role === 'owner' || parent.role === 'admin') {
+      api
+        .getPlanRoster(parent.id)
+        .then((res) => setSubPlanMembers(res.members))
+        .catch(() => {});
+    }
+  }, []);
 
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [requestingCreator, setRequestingCreator] = useState(false);
@@ -1259,10 +1273,7 @@ export function App() {
                     Boolean(activePlanSummary.allowSubPlans) ||
                     hasPerm('create_subplan'))
                 }
-                onAddSubPlan={() => {
-                  setSubPlanParent(activePlanSummary);
-                  setCreatePlanOpen(true);
-                }}
+                onAddSubPlan={() => openCreateSubPlanSheet(activePlanSummary)}
                 onSelectSubPlan={(pid) => void handleSelectPlan(pid)}
                 onAddActivity={() => setSheetState({ open: true, activity: null })}
                 onSelectActivity={(a) => setSheetState({ open: true, activity: a })}
@@ -1468,11 +1479,7 @@ export function App() {
             setSwitcherOpen(false);
             setCreatePlanOpen(true);
           }}
-          onOpenCreateSubPlan={(parent) => {
-            setSubPlanParent(parent);
-            setSwitcherOpen(false);
-            setCreatePlanOpen(true);
-          }}
+          onOpenCreateSubPlan={(parent) => openCreateSubPlanSheet(parent)}
           onClose={() => setSwitcherOpen(false)}
         />
       )}
@@ -1482,10 +1489,13 @@ export function App() {
           t={t}
           submitting={creatingPlan}
           parentPlan={subPlanParent}
+          assignableMembers={subPlanMembers}
+          currentUserId={authUser.telegramId}
           onCreate={handleCreatePlan}
           onClose={() => {
             setCreatePlanOpen(false);
             setSubPlanParent(null);
+            setSubPlanMembers([]);
           }}
         />
       )}
