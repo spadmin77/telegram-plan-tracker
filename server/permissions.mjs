@@ -169,6 +169,7 @@ export function createBlankPlan({
     linkedChatId: null,
     linkedChatTitle: '',
     linkedChatType: '',
+    linkedMessageId: null,
     defaultMemberPermissions: sanitizeUserPermissions(defaultMemberPermissions),
     createdAt: now,
     updatedAt: now,

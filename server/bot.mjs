@@ -151,45 +151,55 @@ export function createBotService({
     return `https://t.me/${cleanBotUsername}?startgroup=true`;
   }
 
-  async function postPlanCardToChat(chatId, plan, customText = '') {
+  async function postPlanCardToChat(chatId, plan) {
     if (!enabled || !chatId || !plan) return false;
     const directUrl = buildMiniAppDirectLink(plan.inviteCode);
-    const botDeepUrl = buildDeepLink(plan.inviteCode);
-    const activityCount = Array.isArray(plan.activities) ? plan.activities.length : 0;
-    const text =
-      customText ||
-      `📊 ${plan.teamName} (${plan.yearLabel})\n` +
-        `Activities: ${activityCount}\n` +
-        `Invite Code: ${plan.inviteCode}\n\n` +
-        `Tap below to open the Plan Tracker Mini App directly from this group/channel.`;
+    const text = plan.teamName || 'Plan Tracker';
+    const reply_markup = directUrl
+      ? { inline_keyboard: [[{ text: 'Open Plan', url: directUrl }]] }
+      : undefined;
 
-    const row = [];
-    if (directUrl) {
-      row.push({ text: '🚀 Open Plan App', url: directUrl });
-    }
-    if (botDeepUrl && botDeepUrl !== directUrl) {
-      row.push({ text: '🔑 Join via Bot', url: botDeepUrl });
+    // If a launcher message already exists in this chat, silently edit it in place
+    if (plan.linkedChatId === String(chatId) && plan.linkedMessageId) {
+      try {
+        await tgCall('editMessageText', {
+          chat_id: chatId,
+          message_id: plan.linkedMessageId,
+          text,
+          ...(reply_markup ? { reply_markup } : {}),
+        });
+        return true;
+      } catch (err) {
+        // Ignore "message is not modified" error; otherwise fall through to send a fresh one
+        if (/not modified/i.test(err?.message || '')) return true;
+      }
     }
 
     try {
-      await tgCall('sendMessage', {
+      const sent = await tgCall('sendMessage', {
         chat_id: chatId,
         text,
-        ...(row.length > 0 ? { reply_markup: { inline_keyboard: [row] } } : {}),
+        disable_notification: true,
+        ...(reply_markup ? { reply_markup } : {}),
       });
+      if (sent?.message_id) {
+        plan.linkedMessageId = sent.message_id;
+        await tgCall('pinChatMessage', {
+          chat_id: chatId,
+          message_id: sent.message_id,
+          disable_notification: true,
+        }).catch(() => {});
+      }
       return true;
     } catch (err) {
-      console.error(`Failed to post plan card to chat ${chatId}:`, err.message);
+      console.error(`Failed to post plan launcher to chat ${chatId}:`, err.message);
       return false;
     }
   }
 
-  async function notifyLinkedChatMemberJoined(plan, user) {
-    if (!enabled || !plan?.linkedChatId || !user) return false;
-    const name = [user.firstName, user.lastName].filter(Boolean).join(' ').trim() || 'Member';
-    const handle = user.username ? ` (@${user.username})` : '';
-    const text = `👤 ${name}${handle} joined "${plan.teamName}".\nTap below to open the plan app.`;
-    return postPlanCardToChat(plan.linkedChatId, plan, text);
+  async function notifyLinkedChatMemberJoined() {
+    // Intentionally silent: bot only maintains the single minimal pinned launcher button.
+    return false;
   }
 
   async function notifySuperadminsOfCreatorRequest(db, user, force = false) {
@@ -433,7 +443,8 @@ export function createBotService({
     await tgCall('answerCallbackQuery', { callback_query_id: queryId });
   }
 
-  async function handleLinkPlanCommand(chat, fromId, rawCode, db) {
+  async function handleLinkPlanCommand(msg, fromId, rawCode, db) {
+    const chat = msg.chat;
     const chatId = String(chat.id);
     const chatType = String(chat.type || 'group');
     const chatTitle = String(chat.title || 'Group');
@@ -444,32 +455,24 @@ export function createBotService({
       });
       return;
     }
+    // Best-effort delete of the command message so the invite code stays hidden
+    if (msg.message_id) {
+      await tgCall('deleteMessage', { chat_id: chat.id, message_id: msg.message_id }).catch(() => {});
+    }
     const code = normalizeInviteCode(rawCode);
-    if (!code || code.length < 8) {
-      await tgCall('sendMessage', {
-        chat_id: chat.id,
-        text: 'Usage: /linkplan <INVITE_CODE>\nFind your code in the app under Matrix → Invite Code & Link.',
-      });
-      return;
-    }
+    if (!code || code.length < 8) return;
     const plan = Object.values(db.plans).find((p) => normalizeInviteCode(p.inviteCode) === code);
-    if (!plan) {
-      await tgCall('sendMessage', { chat_id: chat.id, text: '⚠️ Invite code not found.' });
-      return;
-    }
-    if (chatType !== 'channel' && !isPlanApproverId(db, plan.id, fromId)) {
-      await tgCall('sendMessage', {
-        chat_id: chat.id,
-        text: 'Unauthorized: only this plan’s owner or admins can link a group.',
-      });
-      return;
-    }
+    if (!plan) return;
+    if (chatType !== 'channel' && !isPlanApproverId(db, plan.id, fromId)) return;
+
+    const sameChat = plan.linkedChatId === chatId;
     plan.linkedChatId = chatId;
     plan.linkedChatTitle = chatTitle.slice(0, 120);
     plan.linkedChatType = chatType.slice(0, 20);
+    if (!sameChat) plan.linkedMessageId = null;
     plan.updatedAt = new Date().toISOString();
-    await persist(db);
     await postPlanCardToChat(chat.id, plan);
+    await persist(db);
   }
 
   async function handleMyChatMember(event, db) {
@@ -478,15 +481,8 @@ export function createBotService({
     if (!chat || (chat.type !== 'group' && chat.type !== 'supergroup' && chat.type !== 'channel')) {
       return;
     }
-    if (newStatus === 'member' || newStatus === 'administrator') {
-      await tgCall('sendMessage', {
-        chat_id: chat.id,
-        text:
-          `👋 Plan Tracker is ready in this ${chat.type}!\n\n` +
-          `To display your plan app button for every member here, a plan owner/admin should send:\n` +
-          `/linkplan <INVITE_CODE>`,
-      }).catch(() => {});
-    } else if (newStatus === 'left' || newStatus === 'kicked') {
+    // Stay completely silent when added; only clean up state if removed/kicked.
+    if (newStatus === 'left' || newStatus === 'kicked') {
       const chatId = String(chat.id);
       let changed = false;
       for (const p of Object.values(db.plans)) {
@@ -494,6 +490,7 @@ export function createBotService({
           p.linkedChatId = null;
           p.linkedChatTitle = '';
           p.linkedChatType = '';
+          p.linkedMessageId = null;
           changed = true;
         }
       }
@@ -546,9 +543,9 @@ export function createBotService({
     const [rawCmd, arg1, arg2] = text.split(/\s+/);
     const cmd = rawCmd.toLowerCase().split('@')[0];
 
-    // /linkplan <INVITE_CODE> binds a group/channel to a plan and posts the launch button
+    // /linkplan <INVITE_CODE> binds a group/channel to a plan and silently pins the minimal launcher
     if (cmd === '/linkplan') {
-      await handleLinkPlanCommand(msg.chat, fromId, arg1, db);
+      await handleLinkPlanCommand(msg, fromId, arg1, db);
       return;
     }
 
@@ -558,13 +555,7 @@ export function createBotService({
         const linkedPlan = Object.values(db.plans).find((p) => p.linkedChatId === String(chatId));
         if (linkedPlan) {
           await postPlanCardToChat(chatId, linkedPlan);
-        } else {
-          await tgCall('sendMessage', {
-            chat_id: chatId,
-            text:
-              'Link a plan to this chat first so every member can open the app:\n' +
-              '/linkplan <INVITE_CODE>',
-          });
+          await persist(db);
         }
         return;
       }

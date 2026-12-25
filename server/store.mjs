@@ -96,6 +96,10 @@ function normalizePlan(planId, rawPlan) {
     linkedChatId: rawPlan?.linkedChatId ? String(rawPlan.linkedChatId) : null,
     linkedChatTitle: String(rawPlan?.linkedChatTitle || '').slice(0, 120),
     linkedChatType: String(rawPlan?.linkedChatType || '').slice(0, 20),
+    linkedMessageId:
+      typeof rawPlan?.linkedMessageId === 'number' && Number.isFinite(rawPlan.linkedMessageId)
+        ? rawPlan.linkedMessageId
+        : null,
     defaultMemberPermissions: Array.isArray(rawPlan?.defaultMemberPermissions)
       ? sanitizeUserPermissions(rawPlan.defaultMemberPermissions)
       : [...DEFAULT_USER_PERMISSIONS],
@@ -456,7 +460,7 @@ export function formatPlanSummary(plan, membership) {
 
 export function formatPlanForMember(plan, membership) {
   const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
-  const { inviteCode, defaultMemberPermissions, linkedChatId, ...rest } = plan;
+  const { inviteCode, defaultMemberPermissions, linkedChatId, linkedMessageId, ...rest } = plan;
   return {
     ...rest,
     parentPlanId: plan.parentPlanId || null,

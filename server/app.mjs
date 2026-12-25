@@ -930,7 +930,8 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
           return sendJson(res, 400, { error: 'No group or channel linked to this plan yet' });
         }
         const sent = await botService.postPlanCardToChat(ctx.plan.linkedChatId, ctx.plan);
-        if (!sent) return sendJson(res, 502, { error: 'Could not post message to the linked group/channel' });
+        if (!sent) return sendJson(res, 502, { error: 'Could not update launcher in the linked group/channel' });
+        await persist(db);
         return sendJson(res, 200, { ok: true });
       }
 
@@ -940,6 +941,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         ctx.plan.linkedChatId = null;
         ctx.plan.linkedChatTitle = '';
         ctx.plan.linkedChatType = '';
+        ctx.plan.linkedMessageId = null;
         ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
         return sendJson(res, 200, { ok: true });
@@ -950,6 +952,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         if (!ctx) return;
         ctx.plan.inviteCode = generateInviteCode();
         ctx.plan.updatedAt = new Date().toISOString();
+        if (ctx.plan.linkedChatId) {
+          await botService.postPlanCardToChat(ctx.plan.linkedChatId, ctx.plan);
+        }
         await persist(db);
         return sendJson(res, 200, {
           inviteCode: ctx.plan.inviteCode,
@@ -1101,6 +1106,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         ctx.plan.currencyLabel = body.currencyLabel.trim().slice(0, 20);
       }
       ctx.plan.updatedAt = new Date().toISOString();
+      if (ctx.plan.linkedChatId) {
+        await botService.postPlanCardToChat(ctx.plan.linkedChatId, ctx.plan);
+      }
       await persist(db);
       return sendJson(res, 200, { plan: formatPlanForMember(ctx.plan, ctx.membership) });
     }
