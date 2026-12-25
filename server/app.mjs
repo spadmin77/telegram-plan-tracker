@@ -790,7 +790,11 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         if (!parentMembership || parentMembership.status !== 'approved') {
           return sendJson(res, 403, { error: 'You must be an approved member of the main plan' });
         }
-        if (!isPlanAdmin(parentMembership) && !parentPlan.allowSubPlans) {
+        if (
+          !isPlanAdmin(parentMembership) &&
+          !parentPlan.allowSubPlans &&
+          !hasPlanPermission(parentMembership, parentPlan.defaultMemberPermissions, 'create_subplan')
+        ) {
           return sendJson(res, 403, {
             error: 'The plan admin has not allowed members to add sub-plans',
             code: 'SUBPLANS_DISABLED',
@@ -1172,7 +1176,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       const subRoute = actMatch[2] || '';
 
       if (subRoute === '/attendance' && method === 'PUT') {
-        const ctx = await requirePlanPermission(req, res, db, 'track_progress');
+        const ctx = await requirePlanPermission(req, res, db, 'manage_attendance');
         if (!ctx) return;
         const existing = ctx.plan.activities.find((a) => a.id === activityId);
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });

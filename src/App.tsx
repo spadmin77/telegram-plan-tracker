@@ -1237,7 +1237,9 @@ export function App() {
                 subPlans={plans.filter((p) => p.parentPlanId === activePlanSummary.id)}
                 canAddSubPlan={
                   !activePlanSummary.parentPlanId &&
-                  (isPlanAdminOrOwner || Boolean(activePlanSummary.allowSubPlans))
+                  (isPlanAdminOrOwner ||
+                    Boolean(activePlanSummary.allowSubPlans) ||
+                    hasPerm('create_subplan'))
                 }
                 onAddSubPlan={() => {
                   setSubPlanParent(activePlanSummary);
@@ -1327,6 +1329,7 @@ export function App() {
                 canExport={hasPerm('export_data')}
                 canImport={hasPerm('import_data')}
                 canReset={hasPerm('reset_plan')}
+                canViewReports={hasPerm('view_reports')}
                 lang={lang}
                 theme={theme}
                 t={t}
@@ -1396,7 +1399,7 @@ export function App() {
           activity={attendanceActivity}
           roster={roster}
           currencyLabel={plan.currencyLabel || t.currencyShort}
-          canEdit={hasPerm('track_progress') || hasPerm('edit_activity')}
+          canEdit={hasPerm('manage_attendance') || hasPerm('edit_activity')}
           t={t}
           onSave={handleSaveAttendance}
           onClose={() => setAttendanceActivity(null)}

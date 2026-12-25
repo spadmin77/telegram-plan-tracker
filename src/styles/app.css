@@ -2908,3 +2908,70 @@ textarea:focus-visible {
   border-top: 1px solid var(--border);
   background: var(--surface-subtle);
 }
+
+/* Reports inside collapsible Settings list */
+.report-period-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px;
+}
+
+.report-period-btn {
+  padding: 5px 4px;
+  font-size: 11px;
+}
+
+.report-period-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  box-shadow: none;
+}
+
+.report-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.report-kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.report-kpi-label {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.report-kpi-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.report-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.report-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}

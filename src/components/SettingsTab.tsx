@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
+  BarChart3,
   Check,
   ChevronDown,
   ChevronUp,
@@ -23,16 +24,23 @@ import {
 } from 'lucide-react';
 import type { AuthUser, Language, PlanDocument, PlanSummary } from '../types';
 import type { Strings } from '../lib/i18n';
-import { buildTelegramSummaryText } from '../lib/format';
+import { buildTelegramSummaryText, formatMoney } from '../lib/format';
 import {
   downloadTemplateCsv,
   downloadTemplateXlsx,
   exportPlanToCsv,
   exportPlanToXlsx,
 } from '../lib/excel';
+import {
+  buildPlanReport,
+  downloadReportCsv,
+  formatReportText,
+  type ReportFilter,
+  type ReportPeriod,
+} from '../lib/reports';
 import { isRunningInTelegram } from '../lib/telegram';
 
-type SettingRowKey = 'plan' | 'invite' | 'share' | 'export' | 'appearance' | 'account';
+type SettingRowKey = 'plan' | 'invite' | 'reports' | 'share' | 'export' | 'appearance' | 'account';
 
 interface Props {
   user: AuthUser;
@@ -50,6 +58,7 @@ interface Props {
   canExport: boolean;
   canImport: boolean;
   canReset: boolean;
+  canViewReports: boolean;
   lang: Language;
   theme: 'light' | 'dark';
   t: Strings;
@@ -83,6 +92,7 @@ export function SettingsTab({
   canExport,
   canImport,
   canReset,
+  canViewReports,
   lang,
   theme,
   t,
@@ -103,6 +113,19 @@ export function SettingsTab({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [exporting, setExporting] = useState(false);
+
+  const todayIso = new Date().toISOString();
+  const [reportFilter, setReportFilter] = useState<ReportFilter>(() => ({
+    period: 'monthly',
+    date: todayIso.slice(0, 10),
+    month: todayIso.slice(0, 7),
+    quarter: 'Q1',
+    year: todayIso.slice(0, 4),
+    from: `${todayIso.slice(0, 7)}-01`,
+    to: todayIso.slice(0, 10),
+  }));
+
+  const report = useMemo(() => buildPlanReport(plan, reportFilter), [plan, reportFilter]);
 
   const toggle = (key: SettingRowKey) => {
     setOpenKey((prev) => (prev === key ? null : key));
@@ -332,6 +355,247 @@ export function SettingsTab({
               <p className="field-hint" style={{ margin: 0 }}>
                 {t.adminTab.autoApproveHint}
               </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {canViewReports && (
+        <div className="settings-list-item">
+          {renderRowHeader(
+            'reports',
+            <BarChart3 size={15} aria-hidden="true" />,
+            t.reports.title,
+            report.label
+          )}
+          {openKey === 'reports' && (
+            <div className="settings-list-body">
+              <div className="report-period-grid" role="tablist" aria-label={t.reports.rangeLabel}>
+                {(
+                  [
+                    ['daily', t.reports.daily],
+                    ['weekly', t.reports.weekly],
+                    ['monthly', t.reports.monthly],
+                    ['quarterly', t.reports.quarterly],
+                    ['yearly', t.reports.yearly],
+                    ['custom', t.reports.custom],
+                  ] as [ReportPeriod, string][]
+                ).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={reportFilter.period === id}
+                    className={`seg-btn report-period-btn ${reportFilter.period === id ? 'active' : ''}`}
+                    onClick={() => setReportFilter((prev) => ({ ...prev, period: id }))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {(reportFilter.period === 'daily' || reportFilter.period === 'weekly') && (
+                <div className="field">
+                  <label htmlFor="rep-date" className="field-label">{t.reports.date}</label>
+                  <input
+                    id="rep-date"
+                    type="date"
+                    className="field-input tabular"
+                    style={{ minHeight: 34, padding: '4px 8px' }}
+                    value={reportFilter.date}
+                    onChange={(e) => setReportFilter((prev) => ({ ...prev, date: e.target.value }))}
+                  />
+                </div>
+              )}
+
+              {reportFilter.period === 'monthly' && (
+                <div className="field">
+                  <label htmlFor="rep-month" className="field-label">{t.reports.month}</label>
+                  <input
+                    id="rep-month"
+                    type="month"
+                    className="field-input tabular"
+                    style={{ minHeight: 34, padding: '4px 8px' }}
+                    value={reportFilter.month}
+                    onChange={(e) => setReportFilter((prev) => ({ ...prev, month: e.target.value }))}
+                  />
+                </div>
+              )}
+
+              {reportFilter.period === 'quarterly' && (
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="rep-q" className="field-label">{t.reports.quarter}</label>
+                    <select
+                      id="rep-q"
+                      className="field-select"
+                      style={{ minHeight: 34, padding: '4px 8px' }}
+                      value={reportFilter.quarter}
+                      onChange={(e) =>
+                        setReportFilter((prev) => ({
+                          ...prev,
+                          quarter: e.target.value as 'Q1' | 'Q2' | 'Q3' | 'Q4',
+                        }))
+                      }
+                    >
+                      <option value="Q1">Q1</option>
+                      <option value="Q2">Q2</option>
+                      <option value="Q3">Q3</option>
+                      <option value="Q4">Q4</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rep-q-year" className="field-label">{t.reports.year}</label>
+                    <input
+                      id="rep-q-year"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={4}
+                      className="field-input tabular"
+                      style={{ minHeight: 34, padding: '4px 8px' }}
+                      value={reportFilter.year}
+                      onChange={(e) =>
+                        setReportFilter((prev) => ({ ...prev, year: e.target.value.replace(/\D/g, '') }))
+                      }
+                    />
+                  </div>
+                </div>
+              )}
+
+              {reportFilter.period === 'yearly' && (
+                <div className="field">
+                  <label htmlFor="rep-year" className="field-label">{t.reports.year}</label>
+                  <input
+                    id="rep-year"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={4}
+                    className="field-input tabular"
+                    style={{ minHeight: 34, padding: '4px 8px' }}
+                    value={reportFilter.year}
+                    onChange={(e) =>
+                      setReportFilter((prev) => ({ ...prev, year: e.target.value.replace(/\D/g, '') }))
+                    }
+                  />
+                </div>
+              )}
+
+              {reportFilter.period === 'custom' && (
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="rep-from" className="field-label">{t.reports.from}</label>
+                    <input
+                      id="rep-from"
+                      type="date"
+                      className="field-input tabular"
+                      style={{ minHeight: 34, padding: '4px 6px', fontSize: 12.5 }}
+                      value={reportFilter.from}
+                      onChange={(e) => setReportFilter((prev) => ({ ...prev, from: e.target.value }))}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="rep-to" className="field-label">{t.reports.to}</label>
+                    <input
+                      id="rep-to"
+                      type="date"
+                      className="field-input tabular"
+                      style={{ minHeight: 34, padding: '4px 6px', fontSize: 12.5 }}
+                      value={reportFilter.to}
+                      onChange={(e) => setReportFilter((prev) => ({ ...prev, to: e.target.value }))}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="report-kpi-grid tabular">
+                <div className="report-kpi">
+                  <span className="report-kpi-label">{t.reports.activitiesMatched}</span>
+                  <span className="report-kpi-val">{report.activityCount}</span>
+                </div>
+                <div className="report-kpi">
+                  <span className="report-kpi-label">{t.reports.sessionsDone}</span>
+                  <span className="report-kpi-val">
+                    {report.completedSessions}/{report.totalQuantity}
+                  </span>
+                </div>
+                <div className="report-kpi">
+                  <span className="report-kpi-label">{t.reports.plannedBudget}</span>
+                  <span className="report-kpi-val">
+                    {formatMoney(report.plannedBudget)} {plan.currencyLabel || 'ETB'}
+                  </span>
+                </div>
+                <div className="report-kpi">
+                  <span className="report-kpi-label">{t.reports.actualSpent}</span>
+                  <span className="report-kpi-val">
+                    {formatMoney(report.actualSpent)} {plan.currencyLabel || 'ETB'}
+                  </span>
+                </div>
+              </div>
+
+              {(report.present + report.absent + report.excused > 0 ||
+                report.paid + report.unpaid > 0 ||
+                report.collectedAmount > 0) && (
+                <div className="att-summary-pills tabular" style={{ justifyContent: 'flex-start', paddingBottom: 0 }}>
+                  {report.present + report.absent + report.excused > 0 && (
+                    <>
+                      <span className="badge badge-free">{t.attendance.summaryPresent(report.present)}</span>
+                      <span className="badge badge-blocked">{t.attendance.summaryAbsent(report.absent)}</span>
+                      {report.excused > 0 && (
+                        <span className="badge badge-tbd">
+                          {t.attendance.excused}: {report.excused}
+                        </span>
+                      )}
+                    </>
+                  )}
+                  {(report.paid + report.unpaid > 0 || report.collectedAmount > 0) && (
+                    <>
+                      <span className="badge badge-free">{t.attendance.summaryPaid(report.paid)}</span>
+                      {report.collectedAmount > 0 && (
+                        <span className="badge badge-accent">
+                          {t.attendance.summaryTotal(`${formatMoney(report.collectedAmount)} ${plan.currencyLabel || 'ETB'}`)}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {report.rows.length === 0 ? (
+                <p className="field-hint" style={{ margin: 0 }}>{t.reports.emptyRange}</p>
+              ) : (
+                <div className="report-rows">
+                  {report.rows.slice(0, 8).map((r) => (
+                    <div key={r.activity.id} className="report-row">
+                      <span className="att-name">
+                        {r.activity.order}. {r.activity.title}
+                      </span>
+                      <span className="field-hint tabular">
+                        {r.activity.completedCount}/{r.activity.quantity}
+                        {r.attendanceDates > 0 ? ` · ${t.reports.recordsCount(r.attendanceDates)}` : ''}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="btn-row">
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  onClick={() => void copyText(formatReportText(plan, report), t.reports.copied)}
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  {t.reports.copyReport}
+                </button>
+                <button
+                  type="button"
+                  className="primary-btn compact-btn"
+                  onClick={() => downloadReportCsv(plan, report)}
+                >
+                  <Download size={13} aria-hidden="true" />
+                  {t.reports.exportCsv}
+                </button>
+              </div>
             </div>
           )}
         </div>

@@ -92,7 +92,11 @@ export function PlanSwitcherSheet({
                 const pendingCount = pendingByPlan[p.id] || 0;
                 const subs = subPlansByParent.get(p.id) || [];
                 const canAddSub =
-                  !p.parentPlanId && (p.role === 'owner' || p.role === 'admin' || Boolean(p.allowSubPlans));
+                  !p.parentPlanId &&
+                  (p.role === 'owner' ||
+                    p.role === 'admin' ||
+                    Boolean(p.allowSubPlans) ||
+                    p.effectivePermissions.includes('create_subplan'));
                 return (
                   <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                     <button

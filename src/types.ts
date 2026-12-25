@@ -10,11 +10,14 @@ export type PermissionKey =
   | 'view_overview'
   | 'view_activities'
   | 'track_progress'
+  | 'manage_attendance'
   | 'create_activity'
   | 'edit_activity'
   | 'delete_activity'
   | 'view_budget'
   | 'edit_budget'
+  | 'view_reports'
+  | 'create_subplan'
   | 'share_summary'
   | 'export_data'
   | 'import_data'
@@ -32,8 +35,11 @@ export const USER_CONFIGURABLE_PERMISSIONS: PermissionKey[] = [
   'view_overview',
   'view_activities',
   'track_progress',
+  'manage_attendance',
   'view_budget',
   'edit_budget',
+  'view_reports',
+  'create_subplan',
   'share_summary',
   'export_data',
 ];
@@ -42,11 +48,14 @@ export const ALL_PERMISSIONS: PermissionKey[] = [
   'view_overview',
   'view_activities',
   'track_progress',
+  'manage_attendance',
   'create_activity',
   'edit_activity',
   'delete_activity',
   'view_budget',
   'edit_budget',
+  'view_reports',
+  'create_subplan',
   'share_summary',
   'export_data',
   'import_data',

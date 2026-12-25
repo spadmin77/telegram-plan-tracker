@@ -308,6 +308,33 @@ export interface Strings {
     accountTitle: string;
     dangerTitle: string;
   };
+  reports: {
+    title: string;
+    daily: string;
+    weekly: string;
+    monthly: string;
+    quarterly: string;
+    yearly: string;
+    custom: string;
+    from: string;
+    to: string;
+    date: string;
+    month: string;
+    quarter: string;
+    year: string;
+    rangeLabel: string;
+    activitiesMatched: string;
+    plannedBudget: string;
+    actualSpent: string;
+    sessionsDone: string;
+    attendanceSummary: string;
+    contributionsSummary: string;
+    copyReport: string;
+    exportCsv: string;
+    copied: string;
+    emptyRange: string;
+    recordsCount: (n: number) => string;
+  };
 }
 
 export const STRINGS: Record<Language, Strings> = {
@@ -496,11 +523,14 @@ export const STRINGS: Record<Language, Strings> = {
       view_overview: 'Cuunfaa ilaaluu',
       view_activities: 'Hojiiwwan ilaaluu',
       track_progress: 'Raawwii galmeessuu (+1/-1)',
+      manage_attendance: 'Attendance & buusii galmeessuu',
       create_activity: 'Hojii haaraa dabaluu',
       edit_activity: 'Hojii gulaaluu',
       delete_activity: 'Hojii haquu',
       view_budget: 'Baasii ilaaluu',
       edit_budget: 'Baasii gulaaluu & guutuu',
+      view_reports: 'Gabaasa ilaaluu (Guyyaa–Waggaa)',
+      create_subplan: 'Sub-plan dabaluu',
       share_summary: 'Cuunfaa qooduu & Bot erguu',
       export_data: 'Excel / CSV baasuu',
       import_data: 'Excel / CSV galchuu',
@@ -644,6 +674,33 @@ export const STRINGS: Record<Language, Strings> = {
       darkMode: 'Dukkana',
       accountTitle: 'Akkaawuntii',
       dangerTitle: 'Karoora Qulqulleessi',
+    },
+    reports: {
+      title: 'Gabaasa (Reports)',
+      daily: 'Guyyaa',
+      weekly: 'Torban',
+      monthly: 'Ji’a',
+      quarterly: 'Kurmaana',
+      yearly: 'Waggaa',
+      custom: 'Addaa',
+      from: 'Irraa',
+      to: 'Hanga',
+      date: 'Guyyaa',
+      month: 'Ji’a',
+      quarter: 'Kurmaana',
+      year: 'Waggaa',
+      rangeLabel: 'Yeroo',
+      activitiesMatched: 'Hojiiwwan',
+      plannedBudget: 'Karoorfame',
+      actualSpent: 'Baasii Dhugaa',
+      sessionsDone: 'Raawwatame',
+      attendanceSummary: 'Attendance',
+      contributionsSummary: 'Buusii',
+      copyReport: 'Gabaasa garagalchi',
+      exportCsv: 'CSV baasi',
+      copied: 'Garagalfameera!',
+      emptyRange: 'Yeroo kana keessatti ragaan hin jiru.',
+      recordsCount: (n) => `Galmee ${n}`,
     },
   },
   en: {
@@ -831,11 +888,14 @@ export const STRINGS: Record<Language, Strings> = {
       view_overview: 'View overview',
       view_activities: 'View activities',
       track_progress: 'Track progress (+1/-1)',
+      manage_attendance: 'Manage attendance & contributions',
       create_activity: 'Add new activities',
       edit_activity: 'Edit activity details',
       delete_activity: 'Delete activities',
       view_budget: 'View budget tab',
       edit_budget: 'Edit & fill budget costs',
+      view_reports: 'View reports (Daily–Yearly)',
+      create_subplan: 'Add sub-plans',
       share_summary: 'Share summary & send to bot',
       export_data: 'Export Excel / CSV',
       import_data: 'Import Excel / CSV',
@@ -979,6 +1039,33 @@ export const STRINGS: Record<Language, Strings> = {
       darkMode: 'Dark',
       accountTitle: 'Account',
       dangerTitle: 'Danger Zone',
+    },
+    reports: {
+      title: 'Reports',
+      daily: 'Daily',
+      weekly: 'Weekly',
+      monthly: 'Monthly',
+      quarterly: 'Quarterly',
+      yearly: 'Yearly',
+      custom: 'Custom',
+      from: 'From',
+      to: 'To',
+      date: 'Date',
+      month: 'Month',
+      quarter: 'Quarter',
+      year: 'Year',
+      rangeLabel: 'Period',
+      activitiesMatched: 'Activities',
+      plannedBudget: 'Planned Budget',
+      actualSpent: 'Actual Spent',
+      sessionsDone: 'Sessions Done',
+      attendanceSummary: 'Attendance',
+      contributionsSummary: 'Contributions',
+      copyReport: 'Copy report',
+      exportCsv: 'Export CSV',
+      copied: 'Report copied!',
+      emptyRange: 'No records found in this date range.',
+      recordsCount: (n) => `${n} records`,
     },
   },
 };
