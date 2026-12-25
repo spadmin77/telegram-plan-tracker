@@ -2704,3 +2704,36 @@ textarea:focus-visible {
   height: 28px;
   padding: 0 8px;
 }
+
+.switcher-sub-row {
+  margin-left: 14px;
+  width: calc(100% - 14px);
+  padding: 6px 9px;
+}
+
+.switcher-add-sub-btn {
+  margin-left: 14px;
+  align-self: flex-start;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.invite-group-box {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
+}
+
+.invite-group-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

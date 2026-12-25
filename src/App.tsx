@@ -105,9 +105,14 @@ export function App() {
   const [planMembers, setPlanMembers] = useState<PlanMember[]>([]);
   const [inviteCode, setInviteCode] = useState('');
   const [inviteLink, setInviteLink] = useState('');
+  const [addToGroupLink, setAddToGroupLink] = useState('');
+  const [linkedChatTitle, setLinkedChatTitle] = useState('');
+  const [linkedChatType, setLinkedChatType] = useState('');
+  const [allowSubPlans, setAllowSubPlans] = useState(false);
   const [defaultMemberPerms, setDefaultMemberPerms] = useState<PermissionKey[]>([]);
   const [platformCreators, setPlatformCreators] = useState<AuthUser[]>([]);
   const [adminLoading, setAdminLoading] = useState(false);
+  const [subPlanParent, setSubPlanParent] = useState<PlanSummary | null>(null);
 
   const [checkingStatus, setCheckingStatus] = useState(false);
   const [requestingCreator, setRequestingCreator] = useState(false);
@@ -234,6 +239,10 @@ export function App() {
         setPlanMembers(res.members);
         setInviteCode(res.inviteCode);
         setInviteLink(res.inviteLink);
+        setAddToGroupLink(res.addToGroupLink || '');
+        setLinkedChatTitle(res.linkedChatTitle || '');
+        setLinkedChatType(res.linkedChatType || '');
+        setAllowSubPlans(Boolean(res.allowSubPlans));
         setDefaultMemberPerms(res.defaultMemberPermissions);
         const pendingCount = res.members.filter((m) => m.status === 'pending').length;
         setPendingByPlan((prev) => ({ ...prev, [planId]: pendingCount }));
@@ -529,16 +538,21 @@ export function App() {
     [authUser, loadActivePlanData, showToast, t.hub]
   );
 
-  // Auto-submit Telegram start_param invite link once after sign-in if present and user has 0 plans
+  // Auto-handle Telegram start_param invite link once after sign-in (switches directly if already a member)
   useEffect(() => {
     if (!authUser || autoJoinedRef.current) return;
     if (initialInviteCode && initialInviteCode.replace(/[^A-Z0-9]/g, '').length === 8) {
       autoJoinedRef.current = true;
-      if (plans.length === 0) {
+      const existing = plans.find(
+        (p) => (p.inviteCode || '').toUpperCase().replace(/[^A-Z0-9]/g, '') === initialInviteCode.replace(/[^A-Z0-9]/g, '')
+      );
+      if (existing) {
+        void loadActivePlanData(existing, authUser);
+      } else {
         void handleJoinByCode(initialInviteCode);
       }
     }
-  }, [authUser, initialInviteCode, plans.length, handleJoinByCode]);
+  }, [authUser, initialInviteCode, plans, handleJoinByCode, loadActivePlanData]);
 
   const handleCreatePlan = async (input: CreatePlanInput) => {
     if (!authUser) return;
@@ -550,6 +564,7 @@ export function App() {
       setActivePlanId(res.planSummary.id);
       setStoredActivePlanId(res.planSummary.id);
       setCreatePlanOpen(false);
+      setSubPlanParent(null);
       setSwitcherOpen(false);
       setTab('overview');
       await loadPlanAdminData(res.planSummary.id, authUser.isSuperadmin);
@@ -814,6 +829,49 @@ export function App() {
       showToast(t.toast.sentToBot);
     } catch {
       showToast(t.shareTab.copied);
+    }
+  };
+
+  const handleToggleAllowSubPlans = async (next: boolean) => {
+    if (!activePlanSummary) return;
+    try {
+      const res = await api.setAllowSubPlans(activePlanSummary.id, next);
+      setAllowSubPlans(res.allowSubPlans);
+      setPlans((prev) =>
+        prev.map((p) => (p.id === activePlanSummary.id ? { ...p, allowSubPlans: res.allowSubPlans } : p))
+      );
+      setPlan((prev) => ({ ...prev, allowSubPlans: res.allowSubPlans }));
+      hapticNotify('success');
+      showToast(t.adminTab.saved);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handlePostToGroup = async () => {
+    if (!activePlanSummary) return;
+    try {
+      await api.broadcastPlanToGroup(activePlanSummary.id);
+      hapticNotify('success');
+      showToast(t.adminTab.postedToGroup);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
+  const handleUnlinkGroup = async () => {
+    if (!activePlanSummary) return;
+    try {
+      await api.unlinkPlanGroup(activePlanSummary.id);
+      setLinkedChatTitle('');
+      setLinkedChatType('');
+      setPlans((prev) =>
+        prev.map((p) => (p.id === activePlanSummary.id ? { ...p, linkedChatTitle: '', linkedChatType: '', linkedChatId: null } : p))
+      );
+      hapticNotify('success');
+      showToast(t.adminTab.groupUnlinked);
+    } catch (err) {
+      handleApiError(err);
     }
   };
 
@@ -1107,6 +1165,16 @@ export function App() {
                 canViewBudget={hasPerm('view_budget')}
                 canViewActivities={hasPerm('view_activities')}
                 canManagePlan={hasPerm('create_activity')}
+                subPlans={plans.filter((p) => p.parentPlanId === activePlanSummary.id)}
+                canAddSubPlan={
+                  !activePlanSummary.parentPlanId &&
+                  (isPlanAdminOrOwner || Boolean(activePlanSummary.allowSubPlans))
+                }
+                onAddSubPlan={() => {
+                  setSubPlanParent(activePlanSummary);
+                  setCreatePlanOpen(true);
+                }}
+                onSelectSubPlan={(pid) => void handleSelectPlan(pid)}
                 onAddActivity={() => setSheetState({ open: true, activity: null })}
                 onEditMeta={() => setMetaOpen(true)}
                 onDownloadTemplate={() => void handleDownloadTemplate()}
@@ -1182,14 +1250,22 @@ export function App() {
               <AdminTab
                 currentUser={authUser}
                 activePlanRole={activePlanSummary.role}
+                isSubPlan={Boolean(activePlanSummary.parentPlanId)}
+                allowSubPlans={allowSubPlans}
                 inviteCode={inviteCode}
                 inviteLink={inviteLink}
+                addToGroupLink={addToGroupLink}
+                linkedChatTitle={linkedChatTitle}
+                linkedChatType={linkedChatType}
                 members={planMembers}
                 defaultMemberPermissions={defaultMemberPerms}
                 platformCreators={platformCreators}
                 t={t}
                 loading={adminLoading}
                 onRotateInvite={handleRotateInvite}
+                onToggleAllowSubPlans={handleToggleAllowSubPlans}
+                onPostToGroup={handlePostToGroup}
+                onUnlinkGroup={handleUnlinkGroup}
                 onUpdateDefaultPermissions={handleUpdateDefaultPermissions}
                 onUpdateMemberRole={handleUpdateMemberRole}
                 onUpdateMemberStatus={handleUpdateMemberStatus}
@@ -1272,6 +1348,12 @@ export function App() {
           onJoinByCode={handleJoinByCode}
           onRequestCreator={handleRequestCreator}
           onOpenCreatePlan={() => {
+            setSubPlanParent(null);
+            setSwitcherOpen(false);
+            setCreatePlanOpen(true);
+          }}
+          onOpenCreateSubPlan={(parent) => {
+            setSubPlanParent(parent);
             setSwitcherOpen(false);
             setCreatePlanOpen(true);
           }}
@@ -1283,8 +1365,12 @@ export function App() {
         <CreatePlanSheet
           t={t}
           submitting={creatingPlan}
+          parentPlan={subPlanParent}
           onCreate={handleCreatePlan}
-          onClose={() => setCreatePlanOpen(false)}
+          onClose={() => {
+            setCreatePlanOpen(false);
+            setSubPlanParent(null);
+          }}
         />
       )}
     </div>

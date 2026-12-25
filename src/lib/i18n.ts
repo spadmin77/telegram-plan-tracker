@@ -202,6 +202,11 @@ export interface Strings {
     pendingJoinCount: (n: number) => string;
     activePlanBadge: string;
     pingOwner: string;
+    subPlansTitle: string;
+    addSubPlanBtn: string;
+    createSubPlanTitle: string;
+    subPlanOf: (parentName: string) => string;
+    subPlansEmpty: string;
   };
   planMeta: {
     editTitle: string;
@@ -258,6 +263,14 @@ export interface Strings {
     creatorApprovedBadge: string;
     creatorRevokedBadge: string;
     appOwnerBadge: string;
+    allowSubPlansLabel: string;
+    addToGroupBtn: string;
+    copyGroupCmd: string;
+    linkedGroupLabel: string;
+    postToGroupBtn: string;
+    unlinkGroupBtn: string;
+    postedToGroup: string;
+    groupUnlinked: string;
   };
 }
 
@@ -490,6 +503,11 @@ export const STRINGS: Record<Language, Strings> = {
       pendingJoinCount: (n) => `${n} eegaa`,
       activePlanBadge: 'Kan ammaa',
       pingOwner: 'Irra deebi’ii gaafadhu',
+      subPlansTitle: 'Karoora Xiqqaa (Sub-plans)',
+      addSubPlanBtn: 'Sub-plan dabali',
+      createSubPlanTitle: 'Sub-plan Haaraa',
+      subPlanOf: (parentName) => `Sub-plan: ${parentName}`,
+      subPlansEmpty: 'Sub-planiin hin uumamne.',
     },
     planMeta: {
       editTitle: 'Odeeffannoo Karooraa',
@@ -546,6 +564,14 @@ export const STRINGS: Record<Language, Strings> = {
       creatorApprovedBadge: 'Uumaa',
       creatorRevokedBadge: 'Cufame',
       appOwnerBadge: 'Owner',
+      allowSubPlansLabel: 'Miseensonni sub-plan akka dabalan hayyami',
+      addToGroupBtn: 'Garee / Channel itti dabali',
+      copyGroupCmd: 'Ajaja /linkplan',
+      linkedGroupLabel: 'Garee walqabate',
+      postToGroupBtn: 'Gareetti ergi',
+      unlinkGroupBtn: 'Addaan baasi',
+      postedToGroup: 'Gareetti ergameera!',
+      groupUnlinked: 'Gareen addaan ba’eera.',
     },
   },
   en: {
@@ -776,6 +802,11 @@ export const STRINGS: Record<Language, Strings> = {
       pendingJoinCount: (n) => `${n} pending`,
       activePlanBadge: 'Active',
       pingOwner: 'Ping owner',
+      subPlansTitle: 'Sub-plans',
+      addSubPlanBtn: 'Add sub-plan',
+      createSubPlanTitle: 'New Sub-plan',
+      subPlanOf: (parentName) => `Sub-plan of ${parentName}`,
+      subPlansEmpty: 'No sub-plans yet.',
     },
     planMeta: {
       editTitle: 'Plan Settings',
@@ -832,6 +863,14 @@ export const STRINGS: Record<Language, Strings> = {
       creatorApprovedBadge: 'Creator',
       creatorRevokedBadge: 'Revoked',
       appOwnerBadge: 'Owner',
+      allowSubPlansLabel: 'Allow members to add sub-plans',
+      addToGroupBtn: 'Add to Group',
+      copyGroupCmd: 'Copy /linkplan',
+      linkedGroupLabel: 'Linked chat',
+      postToGroupBtn: 'Post button',
+      unlinkGroupBtn: 'Unlink',
+      postedToGroup: 'Posted to group/channel!',
+      groupUnlinked: 'Group unlinked.',
     },
   },
 };

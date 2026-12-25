@@ -77,6 +77,12 @@ export interface PlanSummary {
   yearLabel: string;
   currencyLabel: string;
   activityCount: number;
+  totalPlannedBudget?: number;
+  parentPlanId?: string | null;
+  allowSubPlans?: boolean;
+  linkedChatTitle?: string;
+  linkedChatType?: string;
+  linkedChatId?: string | null;
   role: PlanRole;
   status: MemberStatus;
   effectivePermissions: PermissionKey[];
@@ -131,6 +137,7 @@ export interface CreatePlanInput {
   title?: string;
   yearLabel?: string;
   currencyLabel?: string;
+  parentPlanId?: string | null;
 }
 
 export interface TelegramWidgetUser {
@@ -177,6 +184,11 @@ export interface PlanDocument {
   currencyLabel: string;
   updatedAt: string;
   activities: PlanActivity[];
+  parentPlanId?: string | null;
+  allowSubPlans?: boolean;
+  linkedChatTitle?: string;
+  linkedChatType?: string;
+  linkedChatId?: string | null;
   role?: PlanRole;
   inviteCode?: string;
   defaultMemberPermissions?: PermissionKey[];

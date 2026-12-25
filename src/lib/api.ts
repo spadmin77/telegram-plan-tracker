@@ -266,9 +266,30 @@ export const api = {
     members: PlanMember[];
     inviteCode: string;
     inviteLink: string;
+    directAppLink?: string;
+    addToGroupLink?: string;
+    allowSubPlans?: boolean;
+    linkedChatTitle?: string;
+    linkedChatType?: string;
     defaultMemberPermissions: PermissionKey[];
   }> {
     return request(`/api/plans/${encodeURIComponent(planId)}/members`, {}, planId);
+  },
+
+  setAllowSubPlans(planId: string, allowSubPlans: boolean): Promise<{ allowSubPlans: boolean }> {
+    return request(
+      `/api/plans/${encodeURIComponent(planId)}/subplans-setting`,
+      { method: 'PATCH', body: JSON.stringify({ allowSubPlans }) },
+      planId
+    );
+  },
+
+  broadcastPlanToGroup(planId: string): Promise<{ ok: boolean }> {
+    return request(`/api/plans/${encodeURIComponent(planId)}/group/broadcast`, { method: 'POST' }, planId);
+  },
+
+  unlinkPlanGroup(planId: string): Promise<{ ok: boolean }> {
+    return request(`/api/plans/${encodeURIComponent(planId)}/group/unlink`, { method: 'POST' }, planId);
   },
 
   rotateInviteCode(planId: string): Promise<{ inviteCode: string; inviteLink: string }> {

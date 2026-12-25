@@ -141,6 +141,8 @@ export function createBlankPlan({
   creatorId = '',
   inviteCode = generateInviteCode(),
   defaultMemberPermissions = DEFAULT_USER_PERMISSIONS,
+  parentPlanId = null,
+  allowSubPlans = false,
 } = {}) {
   const safeTeam = String(teamName || 'New Plan').trim().slice(0, 80) || 'New Plan';
   const safeOrg = String(organization || '').trim().slice(0, 120);
@@ -162,6 +164,11 @@ export function createBlankPlan({
     currencyLabel: safeCurrency,
     creatorId: String(creatorId || ''),
     inviteCode,
+    parentPlanId: parentPlanId ? String(parentPlanId) : null,
+    allowSubPlans: Boolean(allowSubPlans) && !parentPlanId,
+    linkedChatId: null,
+    linkedChatTitle: '',
+    linkedChatType: '',
     defaultMemberPermissions: sanitizeUserPermissions(defaultMemberPermissions),
     createdAt: now,
     updatedAt: now,

@@ -1,5 +1,5 @@
-import { AlertCircle, ChevronRight, Download, FileSpreadsheet, Plus, Settings2, Upload } from 'lucide-react';
-import type { Language, PlanActivity, PlanDocument, TabId } from '../types';
+import { AlertCircle, ChevronRight, CornerDownRight, Download, FileSpreadsheet, Plus, Settings2, Upload } from 'lucide-react';
+import type { Language, PlanActivity, PlanDocument, PlanSummary, TabId } from '../types';
 import type { Strings } from '../lib/i18n';
 import { formatMoney, type PlanStats } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
@@ -14,6 +14,10 @@ interface Props {
   canViewBudget: boolean;
   canViewActivities: boolean;
   canManagePlan: boolean;
+  subPlans: PlanSummary[];
+  canAddSubPlan: boolean;
+  onAddSubPlan: () => void;
+  onSelectSubPlan: (planId: string) => void;
   onAddActivity: () => void;
   onEditMeta: () => void;
   onDownloadTemplate: () => void;
@@ -31,6 +35,10 @@ export function OverviewTab({
   canViewBudget,
   canViewActivities,
   canManagePlan,
+  subPlans,
+  canAddSubPlan,
+  onAddSubPlan,
+  onSelectSubPlan,
   onAddActivity,
   onEditMeta,
   onDownloadTemplate,
@@ -116,6 +124,49 @@ export function OverviewTab({
               </button>
             )}
           </div>
+        </section>
+      )}
+
+      {(subPlans.length > 0 || canAddSubPlan) && !plan.parentPlanId && (
+        <section className="card compact-card">
+          <div className="card-header" style={{ marginBottom: subPlans.length > 0 ? 6 : 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <CornerDownRight size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} aria-hidden="true" />
+              <h2 className="card-title">{t.hub.subPlansTitle}</h2>
+            </div>
+            {canAddSubPlan && (
+              <button type="button" className="preset-btn primary" onClick={onAddSubPlan}>
+                <Plus size={12} aria-hidden="true" />
+                {t.hub.addSubPlanBtn}
+              </button>
+            )}
+          </div>
+          {subPlans.length === 0 ? (
+            <p className="field-hint" style={{ margin: '6px 0 0' }}>{t.hub.subPlansEmpty}</p>
+          ) : (
+            <div className="mini-list">
+              {subPlans.map((sp) => (
+                <button
+                  key={sp.id}
+                  type="button"
+                  className="mini-row"
+                  onClick={() => onSelectSubPlan(sp.id)}
+                >
+                  <div className="mini-row-body">
+                    <div className="mini-row-title">{sp.teamName}</div>
+                    <div className="mini-row-sub tabular">
+                      {t.hub.activitiesCount(sp.activityCount)} · {t.roles[sp.role]}
+                    </div>
+                  </div>
+                  <div className="mini-row-right">
+                    <span className="mini-row-cost tabular">
+                      {formatMoney(sp.totalPlannedBudget || 0)} {sp.currencyLabel || t.currencyShort}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

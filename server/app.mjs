@@ -400,6 +400,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   const botService = createBotService({
     botToken,
     botUsername,
+    miniAppShortName: env.MINI_APP_SHORT_NAME || '',
     webAppUrl,
     superadminIds,
     getDb: () => store.load(),
@@ -750,11 +751,35 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       return sendJson(res, 200, listUserPlansPayload(db, ctx.user.telegramId));
     }
 
-    // Create a new blank plan (approved Plan Creator or global superadmin only)
+    // Create a new blank plan (approved Plan Creator / superadmin) OR sub-plan (if parent allows)
     if (pathname === '/api/plans' && method === 'POST') {
       const ctx = await requireAuth(req, res, db);
       if (!ctx) return;
-      if (!ctx.user.isSuperadmin && ctx.user.creatorStatus !== 'approved') {
+      const body = await readJsonBody(req);
+      const parentPlanId = typeof body.parentPlanId === 'string' && body.parentPlanId.trim()
+        ? body.parentPlanId.trim()
+        : null;
+
+      let parentPlan = null;
+      if (parentPlanId) {
+        parentPlan = db.plans[parentPlanId];
+        if (!parentPlan) return sendJson(res, 404, { error: 'Parent plan not found' });
+        if (parentPlan.parentPlanId) {
+          return sendJson(res, 400, { error: 'Sub-plans can only be added under a main plan' });
+        }
+        const parentMembership = db.memberships.find(
+          (m) => m.planId === parentPlanId && m.userId === ctx.user.telegramId
+        );
+        if (!parentMembership || parentMembership.status !== 'approved') {
+          return sendJson(res, 403, { error: 'You must be an approved member of the main plan' });
+        }
+        if (!isPlanAdmin(parentMembership) && !parentPlan.allowSubPlans) {
+          return sendJson(res, 403, {
+            error: 'The plan admin has not allowed members to add sub-plans',
+            code: 'SUBPLANS_DISABLED',
+          });
+        }
+      } else if (!ctx.user.isSuperadmin && ctx.user.creatorStatus !== 'approved') {
         return sendJson(res, 403, {
           error: 'Plan Creator approval is required before creating a plan',
           code: 'CREATOR_APPROVAL_REQUIRED',
@@ -768,17 +793,17 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         return sendJson(res, 400, { error: 'Maximum of 50 plans per creator reached' });
       }
 
-      const body = await readJsonBody(req);
       const teamName = String(body.teamName ?? '').trim().slice(0, 80);
       if (!teamName) return sendJson(res, 400, { error: 'Plan / team name is required' });
 
       const plan = createBlankPlan({
         teamName,
-        organization: body.organization,
+        organization: body.organization || parentPlan?.organization || '',
         title: body.title,
-        yearLabel: body.yearLabel,
-        currencyLabel: body.currencyLabel,
+        yearLabel: body.yearLabel || parentPlan?.yearLabel,
+        currencyLabel: body.currencyLabel || parentPlan?.currencyLabel,
         creatorId: ctx.user.telegramId,
+        parentPlanId,
       });
 
       const membership = {
@@ -795,6 +820,22 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
       db.plans[plan.id] = plan;
       db.memberships.push(membership);
+
+      // Keep main plan owner connected as admin of any sub-plan created under their plan
+      if (parentPlan && parentPlan.creatorId && parentPlan.creatorId !== ctx.user.telegramId) {
+        db.memberships.push({
+          planId: plan.id,
+          userId: parentPlan.creatorId,
+          role: 'admin',
+          status: 'approved',
+          customPermissions: null,
+          requestedAt: plan.createdAt,
+          approvedAt: plan.createdAt,
+          approvedBy: ctx.user.telegramId,
+          lastNotifiedAt: 0,
+        });
+      }
+
       await persist(db);
 
       return sendJson(res, 201, {
@@ -835,7 +876,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
     // Plan-scoped management routes: /api/plans/:planId/...
     const planMgmtMatch = pathname.match(
-      /^\/api\/plans\/([^/]+)\/(members|invite\/rotate|default-permissions|members\/([^/]+)\/(status|role|permissions))$/
+      /^\/api\/plans\/([^/]+)\/(members|invite\/rotate|default-permissions|subplans-setting|group\/broadcast|group\/unlink|members\/([^/]+)\/(status|role|permissions))$/
     );
     if (planMgmtMatch) {
       const planId = decodeURIComponent(planMgmtMatch[1]);
@@ -860,8 +901,48 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
           members,
           inviteCode: ctx.plan.inviteCode,
           inviteLink: botService.buildDeepLink(ctx.plan.inviteCode),
+          directAppLink: botService.buildMiniAppDirectLink(ctx.plan.inviteCode),
+          addToGroupLink: botService.buildAddToGroupLink(),
+          allowSubPlans: Boolean(ctx.plan.allowSubPlans) && !ctx.plan.parentPlanId,
+          linkedChatTitle: ctx.plan.linkedChatTitle || '',
+          linkedChatType: ctx.plan.linkedChatType || '',
           defaultMemberPermissions: ctx.plan.defaultMemberPermissions,
         });
+      }
+
+      if (action === 'subplans-setting' && method === 'PATCH') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        if (ctx.plan.parentPlanId) {
+          return sendJson(res, 400, { error: 'Cannot enable sub-plans on a sub-plan' });
+        }
+        const body = await readJsonBody(req);
+        ctx.plan.allowSubPlans = Boolean(body.allowSubPlans);
+        ctx.plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        return sendJson(res, 200, { allowSubPlans: ctx.plan.allowSubPlans });
+      }
+
+      if (action === 'group/broadcast' && method === 'POST') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        if (!ctx.plan.linkedChatId) {
+          return sendJson(res, 400, { error: 'No group or channel linked to this plan yet' });
+        }
+        const sent = await botService.postPlanCardToChat(ctx.plan.linkedChatId, ctx.plan);
+        if (!sent) return sendJson(res, 502, { error: 'Could not post message to the linked group/channel' });
+        return sendJson(res, 200, { ok: true });
+      }
+
+      if (action === 'group/unlink' && method === 'POST') {
+        const ctx = await requirePlanAdmin(req, res, db, planId);
+        if (!ctx) return;
+        ctx.plan.linkedChatId = null;
+        ctx.plan.linkedChatTitle = '';
+        ctx.plan.linkedChatType = '';
+        ctx.plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        return sendJson(res, 200, { ok: true });
       }
 
       if (action === 'invite/rotate' && method === 'POST') {
@@ -915,6 +996,10 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         const updated = await setPlanMemberStatus(db, planId, targetUserId, body.status, ctx.user.telegramId);
         if (body.status === 'approved' || body.status === 'blocked') {
           await botService.notifyUserMembershipChanged(ctx.plan, updated);
+          if (body.status === 'approved') {
+            const targetUser = db.users.find((x) => x.telegramId === targetUserId);
+            if (targetUser) await botService.notifyLinkedChatMemberJoined(ctx.plan, targetUser);
+          }
         }
         return sendJson(res, 200, {
           member: formatPlanMember(updated, db.users.find((x) => x.telegramId === targetUserId), ctx.plan),

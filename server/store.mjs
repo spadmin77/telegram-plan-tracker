@@ -91,6 +91,11 @@ function normalizePlan(planId, rawPlan) {
     currencyLabel: String(rawPlan?.currencyLabel || 'ETB').trim().slice(0, 20) || 'ETB',
     creatorId: String(rawPlan?.creatorId || ''),
     inviteCode: String(rawPlan?.inviteCode || generateInviteCode()),
+    parentPlanId: rawPlan?.parentPlanId ? String(rawPlan.parentPlanId) : null,
+    allowSubPlans: Boolean(rawPlan?.allowSubPlans) && !rawPlan?.parentPlanId,
+    linkedChatId: rawPlan?.linkedChatId ? String(rawPlan.linkedChatId) : null,
+    linkedChatTitle: String(rawPlan?.linkedChatTitle || '').slice(0, 120),
+    linkedChatType: String(rawPlan?.linkedChatType || '').slice(0, 20),
     defaultMemberPermissions: Array.isArray(rawPlan?.defaultMemberPermissions)
       ? sanitizeUserPermissions(rawPlan.defaultMemberPermissions)
       : [...DEFAULT_USER_PERMISSIONS],
@@ -417,6 +422,16 @@ export function formatPublicUser(user) {
   };
 }
 
+export function computePlanBudget(plan) {
+  let total = 0;
+  for (const a of Array.isArray(plan?.activities) ? plan.activities : []) {
+    if (typeof a?.plannedCost === 'number' && Number.isFinite(a.plannedCost) && a.plannedCost > 0) {
+      total += a.plannedCost;
+    }
+  }
+  return Math.round(total);
+}
+
 export function formatPlanSummary(plan, membership) {
   const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
   return {
@@ -427,20 +442,29 @@ export function formatPlanSummary(plan, membership) {
     yearLabel: plan.yearLabel,
     currencyLabel: plan.currencyLabel,
     activityCount: Array.isArray(plan.activities) ? plan.activities.length : 0,
+    totalPlannedBudget: computePlanBudget(plan),
+    parentPlanId: plan.parentPlanId || null,
+    allowSubPlans: Boolean(plan.allowSubPlans) && !plan.parentPlanId,
+    linkedChatTitle: plan.linkedChatTitle || '',
+    linkedChatType: plan.linkedChatType || '',
     role: membership.role,
     status: membership.status,
     effectivePermissions: resolveMembershipPermissions(membership, plan.defaultMemberPermissions),
-    ...(isAdmin ? { inviteCode: plan.inviteCode } : {}),
+    ...(isAdmin ? { inviteCode: plan.inviteCode, linkedChatId: plan.linkedChatId || null } : {}),
   };
 }
 
 export function formatPlanForMember(plan, membership) {
   const isAdmin = membership.status === 'approved' && (membership.role === 'owner' || membership.role === 'admin');
-  const { inviteCode, defaultMemberPermissions, ...rest } = plan;
+  const { inviteCode, defaultMemberPermissions, linkedChatId, ...rest } = plan;
   return {
     ...rest,
+    parentPlanId: plan.parentPlanId || null,
+    allowSubPlans: Boolean(plan.allowSubPlans) && !plan.parentPlanId,
+    linkedChatTitle: plan.linkedChatTitle || '',
+    linkedChatType: plan.linkedChatType || '',
     role: membership.role,
-    ...(isAdmin ? { inviteCode, defaultMemberPermissions } : {}),
+    ...(isAdmin ? { inviteCode, defaultMemberPermissions, linkedChatId: linkedChatId || null } : {}),
   };
 }
 

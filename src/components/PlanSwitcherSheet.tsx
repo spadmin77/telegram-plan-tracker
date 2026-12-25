@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, Clock, KeyRound, Plus, Send, X } from 'lucide-react';
+import { Check, Clock, CornerDownRight, KeyRound, Plus, Send, X } from 'lucide-react';
 import type { AuthUser, JoinRequestItem, PlanSummary } from '../types';
 import type { Strings } from '../lib/i18n';
 
@@ -16,6 +16,7 @@ interface Props {
   onJoinByCode: (code: string) => Promise<boolean>;
   onRequestCreator: () => Promise<void>;
   onOpenCreatePlan: () => void;
+  onOpenCreateSubPlan: (parent: PlanSummary) => void;
   onClose: () => void;
 }
 
@@ -32,10 +33,24 @@ export function PlanSwitcherSheet({
   onJoinByCode,
   onRequestCreator,
   onOpenCreatePlan,
+  onOpenCreateSubPlan,
   onClose,
 }: Props) {
   const [inviteCode, setInviteCode] = useState('');
   const canCreate = user.isSuperadmin || user.creatorStatus === 'approved';
+  const topPlans = plans.filter((p) => !p.parentPlanId);
+  const subPlansByParent = new Map<string, PlanSummary[]>();
+  const orphanSubs: PlanSummary[] = [];
+  for (const p of plans) {
+    if (!p.parentPlanId) continue;
+    if (plans.some((parent) => parent.id === p.parentPlanId)) {
+      const list = subPlansByParent.get(p.parentPlanId) || [];
+      list.push(p);
+      subPlansByParent.set(p.parentPlanId, list);
+    } else {
+      orphanSubs.push(p);
+    }
+  }
 
   const handleJoin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,36 +87,83 @@ export function PlanSwitcherSheet({
               {t.hub.yourPlans} ({plans.length})
             </span>
             <div className="switcher-list">
-              {plans.map((p) => {
+              {[...topPlans, ...orphanSubs].map((p) => {
                 const isActive = p.id === activePlanId;
                 const pendingCount = pendingByPlan[p.id] || 0;
+                const subs = subPlansByParent.get(p.id) || [];
+                const canAddSub =
+                  !p.parentPlanId && (p.role === 'owner' || p.role === 'admin' || Boolean(p.allowSubPlans));
                 return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`switcher-row ${isActive ? 'active' : ''}`}
-                    onClick={() => onSelectPlan(p.id)}
-                  >
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div className="switcher-name-row">
-                        <span className="switcher-name">{p.teamName}</span>
-                        {isActive && (
-                          <Check size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} aria-hidden="true" />
-                        )}
-                      </div>
-                      <div className="switcher-meta">
-                        <span className={`role-pill role-pill-${p.role}`}>{t.roles[p.role]}</span>
-                        <span className="field-hint tabular">
-                          {p.yearLabel} · {t.hub.activitiesCount(p.activityCount)}
-                        </span>
-                        {pendingCount > 0 && (
-                          <span className="badge badge-tbd tabular">
-                            {t.hub.pendingJoinCount(pendingCount)}
+                  <div key={p.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <button
+                      type="button"
+                      className={`switcher-row ${isActive ? 'active' : ''}`}
+                      onClick={() => onSelectPlan(p.id)}
+                    >
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div className="switcher-name-row">
+                          <span className="switcher-name">{p.teamName}</span>
+                          {isActive && (
+                            <Check size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="switcher-meta">
+                          <span className={`role-pill role-pill-${p.role}`}>{t.roles[p.role]}</span>
+                          <span className="field-hint tabular">
+                            {p.yearLabel} · {t.hub.activitiesCount(p.activityCount)}
                           </span>
-                        )}
+                          {pendingCount > 0 && (
+                            <span className="badge badge-tbd tabular">
+                              {t.hub.pendingJoinCount(pendingCount)}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  </button>
+                    </button>
+                    {subs.map((sub) => {
+                      const subActive = sub.id === activePlanId;
+                      const subPending = pendingByPlan[sub.id] || 0;
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          className={`switcher-row switcher-sub-row ${subActive ? 'active' : ''}`}
+                          onClick={() => onSelectPlan(sub.id)}
+                        >
+                          <CornerDownRight size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden="true" />
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="switcher-name-row">
+                              <span className="switcher-name">{sub.teamName}</span>
+                              {subActive && (
+                                <Check size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} aria-hidden="true" />
+                              )}
+                            </div>
+                            <div className="switcher-meta">
+                              <span className={`role-pill role-pill-${sub.role}`}>{t.roles[sub.role]}</span>
+                              <span className="field-hint tabular">
+                                {t.hub.activitiesCount(sub.activityCount)}
+                              </span>
+                              {subPending > 0 && (
+                                <span className="badge badge-tbd tabular">
+                                  {t.hub.pendingJoinCount(subPending)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                    {canAddSub && (
+                      <button
+                        type="button"
+                        className="switcher-add-sub-btn"
+                        onClick={() => onOpenCreateSubPlan(p)}
+                      >
+                        <Plus size={12} aria-hidden="true" />
+                        {t.hub.addSubPlanBtn}
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

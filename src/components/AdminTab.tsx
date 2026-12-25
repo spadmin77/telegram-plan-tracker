@@ -41,14 +41,22 @@ const VIEW_ONLY_PRESET: PermissionKey[] = [
 interface Props {
   currentUser: AuthUser;
   activePlanRole: PlanRole;
+  isSubPlan: boolean;
+  allowSubPlans: boolean;
   inviteCode: string;
   inviteLink: string;
+  addToGroupLink: string;
+  linkedChatTitle: string;
+  linkedChatType: string;
   members: PlanMember[];
   defaultMemberPermissions: PermissionKey[];
   platformCreators: AuthUser[];
   t: Strings;
   loading: boolean;
   onRotateInvite: () => Promise<void>;
+  onToggleAllowSubPlans: (next: boolean) => Promise<void>;
+  onPostToGroup: () => Promise<void>;
+  onUnlinkGroup: () => Promise<void>;
   onUpdateDefaultPermissions: (permissions: PermissionKey[]) => Promise<void>;
   onUpdateMemberRole: (telegramId: string, role: 'member' | 'admin') => Promise<void>;
   onUpdateMemberStatus: (telegramId: string, status: MemberStatus) => Promise<void>;
@@ -63,14 +71,22 @@ interface Props {
 export function AdminTab({
   currentUser,
   activePlanRole,
+  isSubPlan,
+  allowSubPlans,
   inviteCode,
   inviteLink,
+  addToGroupLink,
+  linkedChatTitle,
+  linkedChatType,
   members,
   defaultMemberPermissions,
   platformCreators,
   t,
   loading,
   onRotateInvite,
+  onToggleAllowSubPlans,
+  onPostToGroup,
+  onUnlinkGroup,
   onUpdateDefaultPermissions,
   onUpdateMemberRole,
   onUpdateMemberStatus,
@@ -256,6 +272,76 @@ export function AdminTab({
               {t.adminTab.rotateCode}
             </button>
           </div>
+
+          <div className="invite-group-box">
+            {linkedChatTitle ? (
+              <div className="invite-group-row">
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div className="field-hint" style={{ fontSize: 10.5 }}>
+                    {t.adminTab.linkedGroupLabel} ({linkedChatType || 'group'})
+                  </div>
+                  <div className="switcher-name" style={{ fontSize: 12.5 }}>{linkedChatTitle}</div>
+                </div>
+                <button
+                  type="button"
+                  className="preset-btn primary"
+                  disabled={busyKey !== null}
+                  onClick={() => void runBusy('post-grp', onPostToGroup)}
+                >
+                  {t.adminTab.postToGroupBtn}
+                </button>
+                <button
+                  type="button"
+                  className="preset-btn"
+                  disabled={busyKey !== null}
+                  onClick={() => void runBusy('unlink-grp', onUnlinkGroup)}
+                >
+                  {t.adminTab.unlinkGroupBtn}
+                </button>
+              </div>
+            ) : (
+              <div className="invite-actions-row">
+                {addToGroupLink && (
+                  <a
+                    href={addToGroupLink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="secondary-btn compact-btn"
+                    style={{ textDecoration: 'none', flex: 1 }}
+                  >
+                    {t.adminTab.addToGroupBtn}
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="secondary-btn compact-btn"
+                  onClick={() => void copyText(`/linkplan ${inviteCode}`)}
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  {t.adminTab.copyGroupCmd}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {!isSubPlan && (
+            <label className="perm-toggle-row compact-perm-row" style={{ marginTop: 6, paddingTop: 7, borderTop: '1px solid var(--border)', borderBottom: 0 }}>
+              <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
+                {t.adminTab.allowSubPlansLabel}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={allowSubPlans}
+                aria-label={t.adminTab.allowSubPlansLabel}
+                disabled={busyKey !== null}
+                className={`switch switch-sm ${allowSubPlans ? 'on' : ''}`}
+                onClick={() => void runBusy('sub-allow', () => onToggleAllowSubPlans(!allowSubPlans))}
+              >
+                <span className="switch-thumb" />
+              </button>
+            </label>
+          )}
         </section>
       )}
 

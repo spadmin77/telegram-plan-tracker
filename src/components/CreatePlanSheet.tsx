@@ -6,16 +6,17 @@ import type { Strings } from '../lib/i18n';
 interface Props {
   t: Strings;
   submitting: boolean;
+  parentPlan?: { id: string; teamName: string; organization?: string; yearLabel?: string; currencyLabel?: string } | null;
   onCreate: (input: CreatePlanInput) => Promise<void>;
   onClose: () => void;
 }
 
-export function CreatePlanSheet({ t, submitting, onCreate, onClose }: Props) {
+export function CreatePlanSheet({ t, submitting, parentPlan = null, onCreate, onClose }: Props) {
   const [teamName, setTeamName] = useState('');
-  const [organization, setOrganization] = useState('');
+  const [organization, setOrganization] = useState(parentPlan?.organization || '');
   const [title, setTitle] = useState('');
-  const [yearLabel, setYearLabel] = useState(String(new Date().getFullYear()));
-  const [currencyLabel, setCurrencyLabel] = useState('ETB');
+  const [yearLabel, setYearLabel] = useState(parentPlan?.yearLabel || String(new Date().getFullYear()));
+  const [currencyLabel, setCurrencyLabel] = useState(parentPlan?.currencyLabel || 'ETB');
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -32,6 +33,7 @@ export function CreatePlanSheet({ t, submitting, onCreate, onClose }: Props) {
       title: title.trim(),
       yearLabel: yearLabel.trim() || String(new Date().getFullYear()),
       currencyLabel: currencyLabel.trim() || 'ETB',
+      ...(parentPlan ? { parentPlanId: parentPlan.id } : {}),
     });
   };
 
@@ -49,7 +51,7 @@ export function CreatePlanSheet({ t, submitting, onCreate, onClose }: Props) {
         <div className="sheet-handle" aria-hidden="true" />
         <div className="sheet-header">
           <h2 id="create-plan-title" className="sheet-title">
-            {t.hub.createPlanTitle}
+            {parentPlan ? t.hub.createSubPlanTitle : t.hub.createPlanTitle}
           </h2>
           <button type="button" className="sheet-close" aria-label={t.close} onClick={onClose}>
             <X size={18} aria-hidden="true" />
@@ -58,7 +60,7 @@ export function CreatePlanSheet({ t, submitting, onCreate, onClose }: Props) {
 
         <div className="sheet-body" style={{ gap: 9 }}>
           <p className="field-hint" style={{ margin: 0 }}>
-            {t.hub.createPlanSubtitle}
+            {parentPlan ? t.hub.subPlanOf(parentPlan.teamName) : t.hub.createPlanSubtitle}
           </p>
 
           <div className="field">
@@ -145,7 +147,7 @@ export function CreatePlanSheet({ t, submitting, onCreate, onClose }: Props) {
             style={{ flex: 1 }}
             disabled={submitting}
           >
-            {t.hub.createPlanBtn}
+            {parentPlan ? t.hub.addSubPlanBtn : t.hub.createPlanBtn}
           </button>
         </div>
       </form>
