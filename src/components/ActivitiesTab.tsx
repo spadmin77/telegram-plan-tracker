@@ -1,4 +1,4 @@
-import { Download, FileSpreadsheet, LayoutGrid, Minus, Plus, Search, Table2, Upload } from 'lucide-react';
+import { Download, FileSpreadsheet, LayoutGrid, Minus, Plus, Search, Table2, Upload, UserCheck } from 'lucide-react';
 import type {
   ActivitiesViewMode,
   ActivityFilter,
@@ -28,6 +28,7 @@ interface Props {
   onDownloadTemplate: () => void;
   onImportClick: () => void;
   onAdjustCompleted: (id: string, delta: number) => void;
+  onOpenAttendance: (a: PlanActivity) => void;
 }
 
 export function ActivitiesTab({
@@ -48,6 +49,7 @@ export function ActivitiesTab({
   onDownloadTemplate,
   onImportClick,
   onAdjustCompleted,
+  onOpenAttendance,
 }: Props) {
   const ordered = [...plan.activities].sort((a, b) => a.order - b.order);
 
@@ -293,6 +295,14 @@ export function ActivitiesTab({
                       </span>
                       <span className="badge badge-neutral">{t.categories[item.category]}</span>
                       {item.quarter && <span className="badge badge-accent">{item.quarter}</span>}
+                      {item.attendanceEnabled && (
+                        <span className="badge badge-accent">
+                          <UserCheck size={10} aria-hidden="true" />
+                          {item.attendanceMode === 'contribution'
+                            ? t.attendance.contribBtn
+                            : t.attendance.openBtn}
+                        </span>
+                      )}
                       {item.plannedCost === null && (
                         <span className="badge badge-tbd">{t.costTbd}</span>
                       )}
@@ -345,6 +355,20 @@ export function ActivitiesTab({
                       />
                     </div>
                   </div>
+
+                  {item.attendanceEnabled && (
+                    <button
+                      type="button"
+                      className="preset-btn primary"
+                      style={{ height: 28, padding: '0 9px', flexShrink: 0 }}
+                      onClick={() => onOpenAttendance(item)}
+                    >
+                      <UserCheck size={12} aria-hidden="true" />
+                      {item.attendanceMode === 'contribution'
+                        ? t.attendance.contribBtn
+                        : t.attendance.openBtn}
+                    </button>
+                  )}
 
                   {canTrackProgress && (
                     <div className="stepper">

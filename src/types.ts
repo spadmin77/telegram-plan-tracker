@@ -159,6 +159,22 @@ export type ActivityCategory =
   | 'fellowship'
   | 'other';
 
+export type AttendanceMode = 'attendance' | 'contribution';
+
+export type AttendanceStatus = 'present' | 'absent' | 'excused' | 'paid' | 'unpaid';
+
+export interface AttendanceEntry {
+  name?: string;
+  status: AttendanceStatus;
+  amount?: number | null;
+}
+
+export interface RosterMember {
+  id: string;
+  name: string;
+  username?: string;
+}
+
 export interface PlanActivity {
   id: string;
   order: number;
@@ -171,6 +187,9 @@ export interface PlanActivity {
   category: ActivityCategory;
   notes: string;
   quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | '';
+  attendanceEnabled?: boolean;
+  attendanceMode?: AttendanceMode;
+  attendanceRecords?: Record<string, Record<string, AttendanceEntry>>;
 }
 
 export interface PlanDocument {

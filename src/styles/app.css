@@ -2737,3 +2737,96 @@ textarea:focus-visible {
   align-items: center;
   gap: 6px;
 }
+
+/* Activity Attendance & Monthly Contributions */
+.segmented.segmented-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.att-top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.att-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+
+.att-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.att-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+}
+
+.att-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.att-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.att-amt {
+  width: 68px;
+  min-height: 28px;
+  height: 28px;
+  padding: 2px 6px;
+  font-size: 12px;
+  text-align: right;
+}
+
+.att-pill {
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.att-pill.on-paid {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.att-pill.on-absent {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.att-pill.on-excused {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: #ffffff;
+}

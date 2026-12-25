@@ -210,6 +210,12 @@ function sanitizeActivityInput(input, fallbackOrder) {
   const orderRaw = Number(input?.order ?? fallbackOrder);
   const order = Number.isFinite(orderRaw) && orderRaw > 0 ? Math.round(orderRaw) : fallbackOrder;
   const titleEn = input?.titleEn ? String(input.titleEn).trim().slice(0, 200) : undefined;
+  const attendanceEnabled = Boolean(input?.attendanceEnabled);
+  const attendanceMode = input?.attendanceMode === 'contribution' ? 'contribution' : 'attendance';
+  const attendanceRecords =
+    input?.attendanceRecords && typeof input.attendanceRecords === 'object'
+      ? input.attendanceRecords
+      : undefined;
 
   return {
     activity: {
@@ -227,9 +233,14 @@ function sanitizeActivityInput(input, fallbackOrder) {
       category,
       notes,
       quarter,
+      attendanceEnabled,
+      attendanceMode,
+      ...(attendanceRecords ? { attendanceRecords } : {}),
     },
   };
 }
+
+const VALID_ATTENDANCE_STATUSES = new Set(['present', 'absent', 'excused', 'paid', 'unpaid']);
 
 export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   const botToken = (env.BOT_TOKEN || '').trim();
@@ -1132,10 +1143,76 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       });
     }
 
-    const actMatch = pathname.match(/^\/api\/plan\/activities\/([^/]+)(\/progress|\/cost)?$/);
+    if (pathname === '/api/plan/roster' && method === 'GET') {
+      const ctx = await requirePlanMembership(req, res, db);
+      if (!ctx) return;
+      const members = db.memberships
+        .filter((m) => m.planId === ctx.plan.id && m.status === 'approved')
+        .map((m) => {
+          const u = db.users.find((x) => x.telegramId === m.userId);
+          const name = [u?.firstName, u?.lastName].filter(Boolean).join(' ').trim() || 'Member';
+          return {
+            id: m.userId,
+            name,
+            ...(u?.username ? { username: u.username } : {}),
+          };
+        });
+      return sendJson(res, 200, { members });
+    }
+
+    const actMatch = pathname.match(/^\/api\/plan\/activities\/([^/]+)(\/progress|\/cost|\/attendance)?$/);
     if (actMatch) {
       const activityId = decodeURIComponent(actMatch[1]);
       const subRoute = actMatch[2] || '';
+
+      if (subRoute === '/attendance' && method === 'PUT') {
+        const ctx = await requirePlanPermission(req, res, db, 'track_progress');
+        if (!ctx) return;
+        const existing = ctx.plan.activities.find((a) => a.id === activityId);
+        if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
+        const body = await readJsonBody(req);
+        const date = String(body.date || '').trim();
+        if (!/^\d{4}-\d{2}(-\d{2})?$/.test(date)) {
+          return sendJson(res, 400, { error: 'Valid date (YYYY-MM-DD or YYYY-MM) is required' });
+        }
+        const rawEntries = body.entries;
+        if (!rawEntries || typeof rawEntries !== 'object' || Array.isArray(rawEntries)) {
+          return sendJson(res, 400, { error: 'entries object is required' });
+        }
+        const cleanEntries = {};
+        let count = 0;
+        for (const [key, val] of Object.entries(rawEntries)) {
+          if (count >= 200) break;
+          const safeKey = String(key || '').trim().slice(0, 80);
+          if (!safeKey || !val || typeof val !== 'object') continue;
+          const status = VALID_ATTENDANCE_STATUSES.has(val.status) ? val.status : null;
+          if (!status) continue;
+          const entry = { status };
+          if (typeof val.name === 'string' && val.name.trim()) {
+            entry.name = val.name.trim().slice(0, 80);
+          }
+          if (val.amount !== null && val.amount !== undefined && val.amount !== '') {
+            const num = Number(val.amount);
+            if (Number.isFinite(num) && num >= 0) entry.amount = Math.round(num);
+          }
+          cleanEntries[safeKey] = entry;
+          count++;
+        }
+        if (!existing.attendanceRecords || typeof existing.attendanceRecords !== 'object') {
+          existing.attendanceRecords = {};
+        }
+        if (Object.keys(existing.attendanceRecords).length >= 366 && !existing.attendanceRecords[date]) {
+          return sendJson(res, 400, { error: 'Maximum attendance dates reached for this activity' });
+        }
+        existing.attendanceEnabled = true;
+        existing.attendanceRecords[date] = cleanEntries;
+        ctx.plan.updatedAt = new Date().toISOString();
+        await persist(db);
+        return sendJson(res, 200, {
+          plan: formatPlanForMember(ctx.plan, ctx.membership),
+          activity: existing,
+        });
+      }
 
       if (subRoute === '/progress' && method === 'PATCH') {
         const ctx = await requirePlanPermission(req, res, db, 'track_progress');
@@ -1225,8 +1302,17 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
                 category: body.category ?? existing.category,
                 quarter: body.quarter ?? existing.quarter,
                 notes: body.notes ?? existing.notes,
+                attendanceEnabled:
+                  body.attendanceEnabled !== undefined
+                    ? Boolean(body.attendanceEnabled)
+                    : existing.attendanceEnabled,
+                attendanceMode:
+                  body.attendanceMode !== undefined
+                    ? body.attendanceMode
+                    : existing.attendanceMode,
               }
             : {}),
+          attendanceRecords: existing.attendanceRecords,
           ...(canEdit || canProgress ? { completedCount: body.completedCount ?? existing.completedCount } : {}),
           ...(canEdit || canBudget
             ? {

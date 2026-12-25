@@ -75,6 +75,32 @@ export interface Strings {
     quarterNone: string;
     notes: string;
     notesPlaceholder: string;
+    attendanceToggle: string;
+    attendanceModeLabel: string;
+    modeAttendance: string;
+    modeContribution: string;
+  };
+  attendance: {
+    openBtn: string;
+    contribBtn: string;
+    title: string;
+    contribTitle: string;
+    dateLabel: string;
+    monthLabel: string;
+    present: string;
+    absent: string;
+    excused: string;
+    paid: string;
+    unpaid: string;
+    amountPlaceholder: string;
+    addPersonPlaceholder: string;
+    addPersonBtn: string;
+    emptyList: string;
+    saved: string;
+    summaryPresent: (n: number) => string;
+    summaryAbsent: (n: number) => string;
+    summaryPaid: (n: number) => string;
+    summaryTotal: (amt: string) => string;
   };
   validation: {
     titleRequired: string;
@@ -359,6 +385,32 @@ export const STRINGS: Record<Language, Strings> = {
       quarterNone: 'Hin murtoofne',
       notes: 'Yaadannoo',
       notesPlaceholder: 'Ibsa dabalataa, guyyaa, ykn itti gaafatamaa...',
+      attendanceToggle: 'Hordoffii (Attendance) bani',
+      attendanceModeLabel: 'Gosa hordoffii',
+      modeAttendance: 'Attendance',
+      modeContribution: 'Buusii / Kaffaltii',
+    },
+    attendance: {
+      openBtn: 'Attendance',
+      contribBtn: 'Buusii',
+      title: 'Attendance',
+      contribTitle: 'Buusii Ji’aa / Kaffaltii',
+      dateLabel: 'Guyyaa',
+      monthLabel: 'Ji’a',
+      present: 'Argame',
+      absent: 'Hafe',
+      excused: 'Hayyama',
+      paid: 'Kaffale',
+      unpaid: 'Hafe',
+      amountPlaceholder: 'Qarshii',
+      addPersonPlaceholder: 'Maqaa nama biroo dabali...',
+      addPersonBtn: 'Dabali',
+      emptyList: 'Miseensi hin jiru. Maqaa dabalaa.',
+      saved: 'Galmaa’eera',
+      summaryPresent: (n) => `Argame: ${n}`,
+      summaryAbsent: (n) => `Hafe: ${n}`,
+      summaryPaid: (n) => `Kaffale: ${n}`,
+      summaryTotal: (amt) => `Waliigala: ${amt}`,
     },
     validation: {
       titleRequired: 'Maaloo maqaa hojii galchi.',
@@ -658,6 +710,32 @@ export const STRINGS: Record<Language, Strings> = {
       quarterNone: 'Unassigned',
       notes: 'Notes',
       notesPlaceholder: 'Extra details, target date, or coordinator...',
+      attendanceToggle: 'Turn on attendance',
+      attendanceModeLabel: 'Tracking type',
+      modeAttendance: 'Attendance',
+      modeContribution: 'Contribution',
+    },
+    attendance: {
+      openBtn: 'Attendance',
+      contribBtn: 'Contributions',
+      title: 'Attendance',
+      contribTitle: 'Contributions / Payments',
+      dateLabel: 'Date',
+      monthLabel: 'Month',
+      present: 'Present',
+      absent: 'Absent',
+      excused: 'Excused',
+      paid: 'Paid',
+      unpaid: 'Unpaid',
+      amountPlaceholder: 'Amount',
+      addPersonPlaceholder: 'Add person name...',
+      addPersonBtn: 'Add',
+      emptyList: 'No members yet. Add a name above.',
+      saved: 'Attendance saved',
+      summaryPresent: (n) => `Present: ${n}`,
+      summaryAbsent: (n) => `Absent: ${n}`,
+      summaryPaid: (n) => `Paid: ${n}`,
+      summaryTotal: (amt) => `Total: ${amt}`,
     },
     validation: {
       titleRequired: 'Please enter an activity name.',

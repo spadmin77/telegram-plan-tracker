@@ -1,4 +1,5 @@
 import type {
+  AttendanceEntry,
   AuthConfig,
   AuthUser,
   CreatePlanInput,
@@ -10,6 +11,7 @@ import type {
   PlanMember,
   PlanMetaPatch,
   PlanSummary,
+  RosterMember,
   TelegramWidgetUser,
 } from '../types';
 
@@ -234,6 +236,23 @@ export const api = {
     return request(
       `/api/plan/activities/${encodeURIComponent(id)}/cost`,
       { method: 'PATCH', body: JSON.stringify({ plannedCost }) },
+      planId
+    );
+  },
+
+  getPlanRoster(planId: string): Promise<{ members: RosterMember[] }> {
+    return request('/api/plan/roster', {}, planId);
+  },
+
+  saveAttendance(
+    planId: string,
+    activityId: string,
+    date: string,
+    entries: Record<string, AttendanceEntry>
+  ): Promise<{ plan: PlanDocument; activity: PlanActivity }> {
+    return request(
+      `/api/plan/activities/${encodeURIComponent(activityId)}/attendance`,
+      { method: 'PUT', body: JSON.stringify({ date, entries }) },
       planId
     );
   },

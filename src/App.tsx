@@ -14,6 +14,7 @@ import {
 import type {
   ActivitiesViewMode,
   ActivityFilter,
+  AttendanceEntry,
   AuthConfig,
   AuthUser,
   CreatePlanInput,
@@ -26,6 +27,7 @@ import type {
   PlanMember,
   PlanMetaPatch,
   PlanSummary,
+  RosterMember,
   TabId,
   TelegramWidgetUser,
 } from './types';
@@ -58,6 +60,7 @@ import { BudgetTab } from './components/BudgetTab';
 import { ShareTab } from './components/ShareTab';
 import { AdminTab } from './components/AdminTab';
 import { ActivitySheet } from './components/ActivitySheet';
+import { AttendanceSheet } from './components/AttendanceSheet';
 import { AccountSheet } from './components/AccountSheet';
 import { PlanMetaSheet } from './components/PlanMetaSheet';
 import { LoginScreen } from './components/LoginScreen';
@@ -157,6 +160,8 @@ export function App() {
   const [metaOpen, setMetaOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [createPlanOpen, setCreatePlanOpen] = useState(false);
+  const [attendanceActivity, setAttendanceActivity] = useState<PlanActivity | null>(null);
+  const [roster, setRoster] = useState<RosterMember[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<number | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -735,6 +740,34 @@ export function App() {
     }
   };
 
+  const handleOpenAttendance = async (activity: PlanActivity) => {
+    setAttendanceActivity(activity);
+    if (!activePlanSummary) return;
+    try {
+      const res = await api.getPlanRoster(activePlanSummary.id);
+      setRoster(res.members);
+    } catch {
+      // roster remains optional; custom names still work
+    }
+  };
+
+  const handleSaveAttendance = async (
+    activityId: string,
+    date: string,
+    entries: Record<string, AttendanceEntry>
+  ) => {
+    if (!activePlanSummary) return;
+    try {
+      const res = await api.saveAttendance(activePlanSummary.id, activityId, date, entries);
+      setPlan(res.plan);
+      setAttendanceActivity(res.activity);
+      hapticNotify('success');
+      showToast(t.attendance.saved);
+    } catch (err) {
+      handleApiError(err);
+    }
+  };
+
   const handleAdjustCompleted = async (id: string, delta: number) => {
     if (!activePlanSummary) return;
     hapticImpact('light');
@@ -1039,7 +1072,8 @@ export function App() {
   }
 
   const userInitials = getUserInitials(authUser.firstName, authUser.lastName);
-  const hasOverlay = sheetState.open || accountOpen || metaOpen || switcherOpen || createPlanOpen;
+  const hasOverlay =
+    sheetState.open || accountOpen || metaOpen || switcherOpen || createPlanOpen || Boolean(attendanceActivity);
 
   return (
     <div className="app-shell">
@@ -1209,6 +1243,7 @@ export function App() {
                 onDownloadTemplate={() => void handleDownloadTemplate()}
                 onImportClick={() => importInputRef.current?.click()}
                 onAdjustCompleted={(id, delta) => void handleAdjustCompleted(id, delta)}
+                onOpenAttendance={(a) => void handleOpenAttendance(a)}
               />
             )}
 
@@ -1312,6 +1347,18 @@ export function App() {
           onSave={(a) => void handleSaveActivity(a)}
           onDelete={(id) => void handleDeleteActivity(id)}
           onClose={() => setSheetState({ open: false, activity: null })}
+        />
+      )}
+
+      {attendanceActivity && (
+        <AttendanceSheet
+          activity={attendanceActivity}
+          roster={roster}
+          currencyLabel={plan.currencyLabel || t.currencyShort}
+          canEdit={hasPerm('track_progress') || hasPerm('edit_activity')}
+          t={t}
+          onSave={handleSaveAttendance}
+          onClose={() => setAttendanceActivity(null)}
         />
       )}
 
