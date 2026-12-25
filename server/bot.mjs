@@ -582,6 +582,15 @@ export function createBotService({
     if (msg.message_id) {
       await tgCall('deleteMessage', { chat_id: chat.id, message_id: msg.message_id }).catch(() => {});
     }
+    if (chatType !== 'channel' && isNumericTelegramId(fromId)) {
+      await tgCall('setMyCommands', {
+        commands: [
+          { command: 'plan', description: 'Refresh plan launcher button' },
+          { command: 'linkplan', description: 'Relink a plan to this group' },
+        ],
+        scope: { type: 'chat_member', chat_id: chat.id, user_id: Number(fromId) },
+      }).catch(() => {});
+    }
     await persist(db);
   }
 
@@ -611,6 +620,15 @@ export function createBotService({
           }).catch(() => {});
         }
         return;
+      }
+      if (isNumericTelegramId(actorId)) {
+        await tgCall('setMyCommands', {
+          commands: [
+            { command: 'plan', description: 'Refresh plan launcher button' },
+            { command: 'linkplan', description: 'Link a plan to this group' },
+          ],
+          scope: { type: 'chat_member', chat_id: chat.id, user_id: Number(actorId) },
+        }).catch(() => {});
       }
     }
 
@@ -931,15 +949,24 @@ export function createBotService({
 
   async function configureBot({ webhookUrl, webhookSecret } = {}) {
     if (!enabled) return { configured: false };
+    // Clear default/group command menus so regular members (and non-owner admins) never see bot commands in groups
+    await tgCall('setMyCommands', { commands: [] });
+    await tgCall('setMyCommands', {
+      commands: [],
+      scope: { type: 'all_group_chats' },
+    });
+    await tgCall('setMyCommands', {
+      commands: [],
+      scope: { type: 'all_chat_administrators' },
+    });
     await tgCall('setMyCommands', {
       commands: [
         { command: 'start', description: 'Open app or join via invite link' },
-        { command: 'plan', description: 'Show plan launcher in group/chat' },
-        { command: 'linkplan', description: 'Link a plan to this group/channel' },
         { command: 'requestplan', description: 'Request permission to create plans' },
         { command: 'pending', description: 'Review pending approval requests' },
         { command: 'invite', description: 'Show invite codes for your plans' },
       ],
+      scope: { type: 'all_private_chats' },
     });
 
     let menuButtonSet = false;
