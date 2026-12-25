@@ -158,19 +158,24 @@ export function SettingsTab({
       .catch(() => {});
   }, [openKey, canSendAnnouncements, activePlan.id, annLoadedPlanId, user.telegramId]);
 
+  const getPersonalDmText = () =>
+    dmSource === 'announcement'
+      ? urgentText.trim()
+      : reminder.message.trim() ||
+        `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
+
   const openPersonalDm = async (member: RosterMember) => {
-    const rawMsg =
-      dmSource === 'announcement'
-        ? urgentText.trim()
-        : reminder.message.trim() ||
-          `Reminder: monthly contribution collection for "${plan.teamName}" is coming up.`;
+    const rawMsg = getPersonalDmText();
     if (!rawMsg) {
       onToast(dmSource === 'announcement' ? 'Enter an announcement first' : 'Enter a reminder message first');
       return;
     }
     const tg = getTelegramWebApp();
-    if (member.username) {
-      const url = `https://t.me/${member.username}?text=${encodeURIComponent(rawMsg)}`;
+    const cleanHandle = (member.username || '').trim().replace(/^@/, '');
+    if (cleanHandle) {
+      // Also copy as fallback in case the Telegram client ignores ?text= when an existing chat/draft exists
+      await copyText(rawMsg, 'Opening DM (text also copied)');
+      const url = `https://t.me/${cleanHandle}?text=${encodeURIComponent(rawMsg)}`;
       if (tg?.openTelegramLink && isRunningInTelegram()) {
         tg.openTelegramLink(url);
       } else {
@@ -179,12 +184,7 @@ export function SettingsTab({
       return;
     }
     await copyText(rawMsg, 'Message copied — paste in chat');
-    const url = `tg://user?id=${member.id}`;
-    if (tg?.openTelegramLink && isRunningInTelegram()) {
-      tg.openTelegramLink(url);
-    } else {
-      window.open(url, '_blank', 'noopener,noreferrer');
-    }
+    window.location.href = `tg://user?id=${encodeURIComponent(member.id)}`;
   };
 
   const toggle = (key: SettingRowKey) => {
@@ -596,27 +596,51 @@ export function SettingsTab({
                   No other approved members in this plan yet.
                 </p>
               ) : (
-                <div className="report-rows">
-                  {dmRoster.map((m) => (
-                    <div key={m.id} className="report-row">
-                      <span className="att-name">
-                        {m.name}
-                        {m.username ? (
-                          <span className="field-hint"> @{m.username}</span>
-                        ) : null}
-                      </span>
-                      <button
-                        type="button"
-                        className="preset-btn primary"
-                        style={{ height: 26, padding: '0 9px', flexShrink: 0 }}
-                        onClick={() => void openPersonalDm(m)}
-                      >
-                        <Send size={11} aria-hidden="true" />
-                        DM
-                      </button>
+                <>
+                  {getPersonalDmText() ? (
+                    <div
+                      className="field-hint"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '6px 8px',
+                        whiteSpace: 'pre-wrap',
+                        wordBreak: 'break-word',
+                      }}
+                    >
+                      {getPersonalDmText()}
                     </div>
-                  ))}
-                </div>
+                  ) : (
+                    <p className="field-hint" style={{ margin: 0, color: 'var(--danger)' }}>
+                      {dmSource === 'announcement'
+                        ? 'Type an urgent announcement above before tapping DM.'
+                        : 'Type a reminder message above before tapping DM.'}
+                    </p>
+                  )}
+                  <div className="report-rows">
+                    {dmRoster.map((m) => (
+                      <div key={m.id} className="report-row">
+                        <span className="att-name">
+                          {m.name}
+                          {m.username ? (
+                            <span className="field-hint"> @{m.username.replace(/^@/, '')}</span>
+                          ) : null}
+                        </span>
+                        <button
+                          type="button"
+                          className="preset-btn primary"
+                          disabled={!getPersonalDmText()}
+                          style={{ height: 26, padding: '0 9px', flexShrink: 0 }}
+                          onClick={() => void openPersonalDm(m)}
+                        >
+                          <Send size={11} aria-hidden="true" />
+                          DM
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
               )}
             </div>
           )}
