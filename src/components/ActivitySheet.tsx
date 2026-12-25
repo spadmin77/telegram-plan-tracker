@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
-import type { ActivityCategory, AttendanceMode, PlanActivity } from '../types';
+import type { ActivityCategory, PlanActivity } from '../types';
 import type { Strings } from '../lib/i18n';
 import { guessCategory } from '../lib/format';
 import { getTelegramWebApp, isRunningInTelegram } from '../lib/telegram';
@@ -27,6 +27,7 @@ const ALL_CATEGORIES: ActivityCategory[] = [
   'media',
   'charity',
   'fellowship',
+  'contribution',
   'other',
 ];
 
@@ -73,9 +74,6 @@ export function ActivitySheet({
   const [quarter, setQuarter] = useState<PlanActivity['quarter']>(activity?.quarter ?? '');
   const [notes, setNotes] = useState(activity?.notes ?? '');
   const [attendanceEnabled, setAttendanceEnabled] = useState(Boolean(activity?.attendanceEnabled));
-  const [attendanceMode, setAttendanceMode] = useState<AttendanceMode>(
-    activity?.attendanceMode === 'contribution' ? 'contribution' : 'attendance'
-  );
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = () => {
@@ -133,7 +131,7 @@ export function ActivitySheet({
       quarter,
       notes: notes.trim(),
       attendanceEnabled,
-      attendanceMode,
+      attendanceMode: (categoryTouched ? category : guessCategory(trimmed)) === 'contribution' ? 'contribution' : 'attendance',
       ...(activity?.attendanceRecords ? { attendanceRecords: activity.attendanceRecords } : {}),
     });
   };
@@ -373,30 +371,6 @@ export function ActivitySheet({
               <span className="switch-thumb" />
             </button>
           </label>
-
-          {attendanceEnabled && (
-            <div className="field">
-              <span className="field-label">{t.fields.attendanceModeLabel}</span>
-              <div className="segmented segmented-2" role="group" aria-label={t.fields.attendanceModeLabel}>
-                <button
-                  type="button"
-                  className={`seg-btn ${attendanceMode === 'attendance' ? 'active' : ''}`}
-                  disabled={!allowMeta}
-                  onClick={() => setAttendanceMode('attendance')}
-                >
-                  {t.fields.modeAttendance}
-                </button>
-                <button
-                  type="button"
-                  className={`seg-btn ${attendanceMode === 'contribution' ? 'active' : ''}`}
-                  disabled={!allowMeta}
-                  onClick={() => setAttendanceMode('contribution')}
-                >
-                  {t.fields.modeContribution}
-                </button>
-              </div>
-            </div>
-          )}
 
           <div className="field">
             <label htmlFor="f-notes" className="field-label">

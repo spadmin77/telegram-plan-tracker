@@ -6,6 +6,7 @@ import {
   Music2,
   Users,
   Video,
+  Wallet,
 } from 'lucide-react';
 import type { ActivityCategory } from '../types';
 
@@ -29,6 +30,8 @@ export function CategoryIcon({ category, size = 18 }: Props) {
         return <HeartHandshake size={size} aria-hidden="true" />;
       case 'fellowship':
         return <Users size={size} aria-hidden="true" />;
+      case 'contribution':
+        return <Wallet size={size} aria-hidden="true" />;
       default:
         return <CalendarCheck size={size} aria-hidden="true" />;
     }

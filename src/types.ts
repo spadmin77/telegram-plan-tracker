@@ -166,6 +166,7 @@ export type ActivityCategory =
   | 'media'
   | 'charity'
   | 'fellowship'
+  | 'contribution'
   | 'other';
 
 export type AttendanceMode = 'attendance' | 'contribution';

@@ -9,6 +9,7 @@ const VALID_CATEGORIES = new Set<ActivityCategory>([
   'media',
   'charity',
   'fellowship',
+  'contribution',
   'other',
 ]);
 
@@ -47,7 +48,7 @@ export async function downloadTemplateXlsx(): Promise<void> {
     ['Planned Cost', 'Optional', 'Number >= 0, 0 = Free, leave blank = TBD', 5000],
     ['Completed', 'Optional', 'Integer from 0 up to Quantity', 0],
     ['Actual Cost', 'Optional', 'Number >= 0 (leave blank if not spent yet)', ''],
-    ['Category', 'Optional', 'worship | prayer | training | media | charity | fellowship | other', 'training'],
+    ['Category', 'Optional', 'worship | prayer | training | media | charity | fellowship | contribution | other', 'training'],
     ['Quarter', 'Optional', 'Q1 | Q2 | Q3 | Q4 (or leave blank)', 'Q1'],
     ['Notes', 'Optional', 'Any details, dates, or coordinator', 'Main hall'],
   ];

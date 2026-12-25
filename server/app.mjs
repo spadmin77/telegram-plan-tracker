@@ -42,6 +42,7 @@ const VALID_CATEGORIES = new Set([
   'media',
   'charity',
   'fellowship',
+  'contribution',
   'other',
 ]);
 
@@ -211,7 +212,7 @@ function sanitizeActivityInput(input, fallbackOrder) {
   const order = Number.isFinite(orderRaw) && orderRaw > 0 ? Math.round(orderRaw) : fallbackOrder;
   const titleEn = input?.titleEn ? String(input.titleEn).trim().slice(0, 200) : undefined;
   const attendanceEnabled = Boolean(input?.attendanceEnabled);
-  const attendanceMode = input?.attendanceMode === 'contribution' ? 'contribution' : 'attendance';
+  const attendanceMode = category === 'contribution' ? 'contribution' : 'attendance';
   const attendanceRecords =
     input?.attendanceRecords && typeof input.attendanceRecords === 'object'
       ? input.attendanceRecords
@@ -238,6 +239,18 @@ function sanitizeActivityInput(input, fallbackOrder) {
       ...(attendanceRecords ? { attendanceRecords } : {}),
     },
   };
+}
+
+function countFilledAttendanceSessions(activity) {
+  const recs = activity?.attendanceRecords;
+  if (!recs || typeof recs !== 'object') return 0;
+  let filled = 0;
+  for (const entries of Object.values(recs)) {
+    if (entries && typeof entries === 'object' && Object.keys(entries).length > 0) {
+      filled++;
+    }
+  }
+  return Math.min(activity.quantity || 0, filled);
 }
 
 const VALID_ATTENDANCE_STATUSES = new Set(['present', 'absent', 'excused', 'paid', 'unpaid']);
@@ -1182,8 +1195,12 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         if (!existing) return sendJson(res, 404, { error: 'Activity not found' });
         const body = await readJsonBody(req);
         const date = String(body.date || '').trim();
-        if (!/^\d{4}-\d{2}(-\d{2})?$/.test(date)) {
-          return sendJson(res, 400, { error: 'Valid date (YYYY-MM-DD or YYYY-MM) is required' });
+        if (!/^(\d{4}-\d{2}(-\d{2})?|s[1-9]\d{0,3})$/.test(date)) {
+          return sendJson(res, 400, { error: 'Valid session key (s1..sN) or date is required' });
+        }
+        const sessionMatch = date.match(/^s(\d+)$/);
+        if (sessionMatch && Number(sessionMatch[1]) > existing.quantity) {
+          return sendJson(res, 400, { error: `Session number cannot exceed quantity (${existing.quantity})` });
         }
         const rawEntries = body.entries;
         if (!rawEntries || typeof rawEntries !== 'object' || Array.isArray(rawEntries)) {
@@ -1216,6 +1233,7 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         }
         existing.attendanceEnabled = true;
         existing.attendanceRecords[date] = cleanEntries;
+        existing.completedCount = countFilledAttendanceSessions(existing);
         ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
         return sendJson(res, 200, {
@@ -1232,10 +1250,20 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         const body = await readJsonBody(req);
         const delta = Number(body.delta ?? 0);
         if (!Number.isFinite(delta)) return sendJson(res, 400, { error: 'Invalid delta' });
-        existing.completedCount = Math.min(
+        const nextDone = Math.min(
           existing.quantity,
           Math.max(0, existing.completedCount + Math.round(delta))
         );
+        if (existing.attendanceEnabled && nextDone > existing.completedCount) {
+          const filled = countFilledAttendanceSessions(existing);
+          if (nextDone > filled) {
+            return sendJson(res, 400, {
+              error: `Record attendance for each session first (${filled}/${existing.quantity} completed).`,
+              code: 'ATTENDANCE_REQUIRED',
+            });
+          }
+        }
+        existing.completedCount = nextDone;
         ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
         return sendJson(res, 200, {
@@ -1334,6 +1362,15 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
         const parsed = sanitizeActivityInput(merged, existing.order);
         if (parsed.error) return sendJson(res, 400, { error: parsed.error });
+        if (parsed.activity.attendanceEnabled) {
+          const filled = countFilledAttendanceSessions(parsed.activity);
+          if (parsed.activity.completedCount > filled) {
+            return sendJson(res, 400, {
+              error: `Record attendance for each session first (${filled}/${parsed.activity.quantity} completed).`,
+              code: 'ATTENDANCE_REQUIRED',
+            });
+          }
+        }
         parsed.activity.id = existing.id;
         parsed.activity.order = existing.order;
 

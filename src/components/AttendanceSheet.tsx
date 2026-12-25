@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Check, Plus, X } from 'lucide-react';
 import type { AttendanceEntry, AttendanceStatus, PlanActivity, RosterMember } from '../types';
 import type { Strings } from '../lib/i18n';
 import { formatMoney } from '../lib/format';
@@ -10,13 +10,8 @@ interface Props {
   currencyLabel: string;
   canEdit: boolean;
   t: Strings;
-  onSave: (activityId: string, date: string, entries: Record<string, AttendanceEntry>) => Promise<void>;
+  onSave: (activityId: string, sessionKey: string, entries: Record<string, AttendanceEntry>) => Promise<void>;
   onClose: () => void;
-}
-
-function defaultPeriod(isContribution: boolean): string {
-  const iso = new Date().toISOString();
-  return isContribution ? iso.slice(0, 7) : iso.slice(0, 10);
 }
 
 export function AttendanceSheet({
@@ -28,29 +23,50 @@ export function AttendanceSheet({
   onSave,
   onClose,
 }: Props) {
-  const isContribution = activity.attendanceMode === 'contribution';
-  const [date, setDate] = useState(() => defaultPeriod(isContribution));
+  const isContribution = activity.category === 'contribution' || activity.attendanceMode === 'contribution';
+  const totalSessions = Math.max(1, activity.quantity);
+  const records = activity.attendanceRecords || {};
+
+  const filledSessionKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const [key, dayEntries] of Object.entries(records)) {
+      if (dayEntries && Object.keys(dayEntries).length > 0) {
+        set.add(key);
+      }
+    }
+    return set;
+  }, [records]);
+
+  const initialSession = useMemo(() => {
+    for (let i = 1; i <= totalSessions; i++) {
+      if (!filledSessionKeys.has(`s${i}`)) return `s${i}`;
+    }
+    return 's1';
+  }, [totalSessions, filledSessionKeys]);
+
+  const [sessionKey, setSessionKey] = useState(initialSession);
   const [newName, setNewName] = useState('');
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const [entries, setEntries] = useState<Record<string, AttendanceEntry>>(() => {
-    const initial = activity.attendanceRecords?.[defaultPeriod(isContribution)];
+    const initial = records[initialSession];
     return initial ? { ...initial } : {};
   });
 
   useEffect(() => {
-    const forDate = activity.attendanceRecords?.[date];
-    setEntries(forDate ? { ...forDate } : {});
-  }, [date, activity.attendanceRecords]);
+    const forSession = records[sessionKey];
+    setEntries(forSession ? { ...forSession } : {});
+    setError(null);
+  }, [sessionKey, records]);
 
-  // Combine plan roster + any custom/offline names recorded on any date for this activity
+  // Combine plan roster + any custom/offline names recorded on any session for this activity
   const people = useMemo(() => {
     const map = new Map<string, { id: string; name: string }>();
     for (const m of roster) {
       map.set(m.id, { id: m.id, name: m.name });
     }
-    const allDates = activity.attendanceRecords || {};
-    for (const dayRecords of Object.values(allDates)) {
+    for (const dayRecords of Object.values(records)) {
       for (const [key, entry] of Object.entries(dayRecords || {})) {
         if (!map.has(key)) {
           map.set(key, { id: key, name: entry.name || key });
@@ -63,10 +79,11 @@ export function AttendanceSheet({
       }
     }
     return [...map.values()];
-  }, [roster, activity.attendanceRecords, entries]);
+  }, [roster, records, entries]);
 
   const setStatus = (person: { id: string; name: string }, status: AttendanceStatus) => {
     if (!canEdit) return;
+    setError(null);
     setEntries((prev) => ({
       ...prev,
       [person.id]: {
@@ -79,6 +96,7 @@ export function AttendanceSheet({
 
   const setAmount = (person: { id: string; name: string }, raw: string) => {
     if (!canEdit) return;
+    setError(null);
     const digits = raw.replace(/[^\d]/g, '');
     const amount = digits ? Number(digits) : null;
     setEntries((prev) => ({
@@ -105,6 +123,7 @@ export function AttendanceSheet({
       },
     }));
     setNewName('');
+    setError(null);
   };
 
   const summary = useMemo(() => {
@@ -124,14 +143,27 @@ export function AttendanceSheet({
   }, [entries]);
 
   const handleSubmit = async () => {
+    if (people.length === 0) {
+      setError(t.attendance.emptyList);
+      return;
+    }
+    const unmarked = people.filter((p) => !entries[p.id]?.status);
+    if (unmarked.length > 0) {
+      setError(`Mark all ${people.length} member(s) before saving this session.`);
+      return;
+    }
+    setError(null);
     setSaving(true);
     try {
-      await onSave(activity.id, date, entries);
-      onClose();
+      await onSave(activity.id, sessionKey, entries);
     } finally {
       setSaving(false);
     }
   };
+
+  const filledCount = Array.from({ length: totalSessions }, (_, i) => `s${i + 1}`).filter((k) =>
+    filledSessionKeys.has(k)
+  ).length;
 
   return (
     <div
@@ -151,7 +183,7 @@ export function AttendanceSheet({
               {isContribution ? t.attendance.contribTitle : t.attendance.title}
             </h2>
             <div className="field-hint" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {activity.title}
+              {activity.title} · {filledCount}/{totalSessions}
             </div>
           </div>
           <button type="button" className="sheet-close" aria-label={t.close} onClick={onClose}>
@@ -160,38 +192,51 @@ export function AttendanceSheet({
         </div>
 
         <div className="sheet-body" style={{ gap: 9 }}>
-          <div className="att-top-row">
-            <div className="field" style={{ flex: 1 }}>
-              <label htmlFor="att-date" className="field-label">
-                {isContribution ? t.attendance.monthLabel : t.attendance.dateLabel}
-              </label>
-              <input
-                id="att-date"
-                type={isContribution ? 'month' : 'date'}
-                className="field-input tabular"
-                style={{ minHeight: 34, padding: '5px 8px' }}
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </div>
-            <div className="att-summary-pills tabular">
-              {isContribution ? (
-                <>
-                  <span className="badge badge-free">{t.attendance.summaryPaid(summary.paid)}</span>
-                  {summary.totalAmount > 0 && (
-                    <span className="badge badge-accent">
-                      {t.attendance.summaryTotal(`${formatMoney(summary.totalAmount)} ${currencyLabel}`)}
-                    </span>
-                  )}
-                </>
-              ) : (
-                <>
-                  <span className="badge badge-free">{t.attendance.summaryPresent(summary.present)}</span>
-                  <span className="badge badge-blocked">{t.attendance.summaryAbsent(summary.absent)}</span>
-                </>
-              )}
-            </div>
+          <div className="session-pill-scroll" role="tablist" aria-label="Sessions">
+            {Array.from({ length: totalSessions }, (_, i) => {
+              const num = i + 1;
+              const key = `s${num}`;
+              const isFilled = filledSessionKeys.has(key);
+              const isActive = sessionKey === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  className={`session-pill tabular ${isActive ? 'active' : ''} ${isFilled ? 'filled' : ''}`}
+                  onClick={() => setSessionKey(key)}
+                >
+                  {isFilled && <Check size={11} aria-hidden="true" />}
+                  #{num}
+                </button>
+              );
+            })}
           </div>
+
+          <div className="att-summary-pills tabular" style={{ justifyContent: 'flex-start', paddingBottom: 0 }}>
+            {isContribution ? (
+              <>
+                <span className="badge badge-free">{t.attendance.summaryPaid(summary.paid)}</span>
+                {summary.totalAmount > 0 && (
+                  <span className="badge badge-accent">
+                    {t.attendance.summaryTotal(`${formatMoney(summary.totalAmount)} ${currencyLabel}`)}
+                  </span>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="badge badge-free">{t.attendance.summaryPresent(summary.present)}</span>
+                <span className="badge badge-blocked">{t.attendance.summaryAbsent(summary.absent)}</span>
+              </>
+            )}
+          </div>
+
+          {error && (
+            <div className="field-error" role="alert" style={{ background: 'var(--danger-soft)', padding: '7px 10px', borderRadius: 8 }}>
+              {error}
+            </div>
+          )}
 
           {canEdit && (
             <form className="invite-form-row" onSubmit={handleAddPerson}>
@@ -302,7 +347,7 @@ export function AttendanceSheet({
               disabled={saving}
               onClick={() => void handleSubmit()}
             >
-              {t.saveChanges}
+              {t.saveChanges} ({sessionKey.toUpperCase()})
             </button>
           )}
         </div>

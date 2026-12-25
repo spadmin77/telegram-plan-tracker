@@ -89,6 +89,7 @@ export function guessCategory(title: string): ActivityCategory {
   if (lower.includes('video') || lower.includes('clip') || lower.includes('media') || lower.includes('audio')) return 'media';
   if (lower.includes('gargaarsa') || lower.includes('qalleey') || lower.includes('charity') || lower.includes('help')) return 'charity';
   if (lower.includes('tokkumma') || lower.includes('fellowship') || lower.includes('wali wajjin')) return 'fellowship';
+  if (lower.includes('buusii') || lower.includes('contribution') || lower.includes('dues') || lower.includes('tithe')) return 'contribution';
   return 'other';
 }
 

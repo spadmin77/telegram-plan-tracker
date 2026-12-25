@@ -292,7 +292,7 @@ export function ActivitiesTab({
                       {item.attendanceEnabled && (
                         <span className="badge badge-accent">
                           <UserCheck size={10} aria-hidden="true" />
-                          {item.attendanceMode === 'contribution'
+                          {item.category === 'contribution'
                             ? t.attendance.contribBtn
                             : t.attendance.openBtn}
                         </span>
@@ -358,13 +358,13 @@ export function ActivitiesTab({
                       onClick={() => onOpenAttendance(item)}
                     >
                       <UserCheck size={12} aria-hidden="true" />
-                      {item.attendanceMode === 'contribution'
+                      {item.category === 'contribution'
                         ? t.attendance.contribBtn
                         : t.attendance.openBtn}
                     </button>
                   )}
 
-                  {canTrackProgress && (
+                  {canTrackProgress && !item.attendanceEnabled && (
                     <div className="stepper">
                       <button
                         type="button"
