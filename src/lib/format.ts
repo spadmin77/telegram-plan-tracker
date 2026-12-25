@@ -94,9 +94,15 @@ export function guessCategory(title: string): ActivityCategory {
 
 export function buildTelegramSummaryText(plan: PlanDocument, lang: Language): string {
   const stats = computePlanStats(plan.activities);
-  const lines: string[] = [];
+  const currency = plan.currencyLabel || (lang === 'om' ? 'Qarshii' : 'ETB');
+  const heading = plan.title?.trim() || plan.teamName?.trim() || (lang === 'om' ? 'Karoora' : 'Plan');
+  const lines: string[] = [heading];
 
-  lines.push(plan.title);
+  if (plan.activities.length === 0) {
+    lines.push(lang === 'om' ? 'Hojiiwwan hin galmoofne.' : 'No activities yet.');
+    return lines.join('\n');
+  }
+
   lines.push('─────────────────────');
 
   const sorted = [...plan.activities].sort((a, b) => a.order - b.order);
@@ -108,9 +114,9 @@ export function buildTelegramSummaryText(plan: PlanDocument, lang: Language): st
           : 'TBD'
         : item.plannedCost === 0
           ? lang === 'om'
-            ? '0 Qarshii (Bilisaa)'
-            : '0 Br (Free)'
-          : `${formatMoney(item.plannedCost)} ${lang === 'om' ? 'Qarshii' : 'Br'}`;
+            ? `0 ${currency} (Bilisaa)`
+            : `0 ${currency} (Free)`
+          : `${formatMoney(item.plannedCost)} ${currency}`;
     const progressSuffix =
       item.completedCount > 0 ? ` [${item.completedCount}/${item.quantity}]` : '';
     lines.push(`${item.order}. ${item.title} (${item.quantity}x) — ${costLabel}${progressSuffix}`);
@@ -118,7 +124,7 @@ export function buildTelegramSummaryText(plan: PlanDocument, lang: Language): st
 
   lines.push('─────────────────────');
   lines.push(
-    `${lang === 'om' ? 'Baasii Waliigalaa' : 'Total Budget'}: ${formatMoney(stats.totalPlannedBudget)} ${lang === 'om' ? 'Qarshii' : 'Br'}`
+    `${lang === 'om' ? 'Baasii Waliigalaa' : 'Total Budget'}: ${formatMoney(stats.totalPlannedBudget)} ${currency}`
   );
   lines.push(
     `${lang === 'om' ? "Baay'ina Waliigalaa" : 'Total Sessions'}: ${stats.totalQuantity} (${lang === 'om' ? 'Raawwatame' : 'Done'}: ${stats.completedSessions})`

@@ -801,7 +801,7 @@ export function App() {
     try {
       app.sendData(
         JSON.stringify({
-          type: 'karoora_summary',
+          type: 'plan_summary',
           title: plan.title,
           totalBudget: stats.totalPlannedBudget,
           totalSessions: stats.totalQuantity,

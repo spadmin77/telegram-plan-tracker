@@ -121,7 +121,7 @@ export function ShareTab({
 
   return (
     <>
-      {canShare && (
+      {canShare && plan.activities.length > 0 && (
         <section className="card compact-card">
           <div className="card-header" style={{ marginBottom: 8 }}>
             <h2 className="card-title">{t.shareTab.title}</h2>
