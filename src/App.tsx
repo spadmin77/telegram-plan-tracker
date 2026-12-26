@@ -1292,6 +1292,7 @@ export function App() {
                 viewMode={viewMode}
                 canCreate={hasPerm('create_activity')}
                 canTrackProgress={hasPerm('track_progress')}
+                isPlanAdmin={Boolean(isPlanAdminOrOwner)}
                 currentUserId={authUser.telegramId}
                 onSearchChange={setSearchQuery}
                 onFilterChange={(f) => {

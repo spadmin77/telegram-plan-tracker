@@ -3273,6 +3273,48 @@ textarea:focus-visible {
   font-size: 10px;
 }
 
+/* Member participation summary strip on Activities tab */
+.member-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 8px;
+}
+
+.member-summary-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.member-summary-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.member-summary-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+.member-summary-val {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.member-summary-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
 /* Automatic Plan Calendar */
 .plan-cal-card {
   display: flex;

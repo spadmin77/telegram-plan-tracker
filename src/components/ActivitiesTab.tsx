@@ -34,6 +34,7 @@ interface Props {
   viewMode: ActivitiesViewMode;
   canCreate: boolean;
   canTrackProgress: boolean;
+  isPlanAdmin: boolean;
   currentUserId?: string;
   onSearchChange: (q: string) => void;
   onFilterChange: (f: ActivityFilter) => void;
@@ -56,6 +57,7 @@ export function ActivitiesTab({
   viewMode,
   canCreate,
   canTrackProgress,
+  isPlanAdmin,
   currentUserId,
   onSearchChange,
   onFilterChange,
@@ -157,6 +159,54 @@ export function ActivitiesTab({
     0
   );
   const filteredTotalQty = filtered.reduce((sum, item) => sum + item.quantity, 0);
+
+  const memberOverview = (() => {
+    if (isPlanAdmin || !currentUserId) return null;
+    let attSessions = 0;
+    let attPresent = 0;
+    let attExcused = 0;
+    let attAbsent = 0;
+    let contribSessions = 0;
+    let contribPaid = 0;
+    let contribPaidAmount = 0;
+    let contribExpected = 0;
+
+    for (const item of ordered) {
+      if (!item.attendanceEnabled) continue;
+      const my = getMemberParticipation(item, currentUserId);
+      if (!my) continue;
+      const isContrib =
+        item.category === 'contribution' ||
+        Boolean(item.contributionAmount && item.contributionAmount > 0);
+      if (isContrib) {
+        contribSessions += my.totalSessions;
+        contribPaid += my.paid;
+        contribPaidAmount += my.paidAmount;
+        if (item.contributionAmount && item.contributionAmount > 0) {
+          contribExpected += item.contributionAmount * my.totalSessions;
+        }
+      } else {
+        attSessions += my.totalSessions;
+        attPresent += my.present;
+        attExcused += my.excused;
+        attAbsent += my.absent;
+      }
+    }
+
+    if (attSessions === 0 && contribSessions === 0) return null;
+    return {
+      attSessions,
+      attPresent,
+      attExcused,
+      attAbsent,
+      contribSessions,
+      contribPaid,
+      contribPaidAmount,
+      contribExpected,
+    };
+  })();
+
+  const currencyLabel = plan.currencyLabel || t.currencyShort;
 
   return (
     <>
@@ -325,19 +375,78 @@ export function ActivitiesTab({
         </div>
       </div>
 
+      {!isPlanAdmin && memberOverview && (
+        <section className="member-summary-strip" aria-label="My participation summary">
+          {memberOverview.attSessions > 0 && (
+            <div className="member-summary-box">
+              <div className="member-summary-top">
+                <span className="member-summary-label">
+                  {lang === 'om' ? 'Hordoffii koo' : 'My Attendance'}
+                </span>
+                <span className="member-summary-val tabular">
+                  {memberOverview.attPresent}/{memberOverview.attSessions} (
+                  {Math.round((memberOverview.attPresent / memberOverview.attSessions) * 100)}%)
+                </span>
+              </div>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill ${memberOverview.attPresent >= memberOverview.attSessions ? 'done' : ''}`}
+                  style={{
+                    width: `${Math.min(100, Math.round((memberOverview.attPresent / memberOverview.attSessions) * 100))}%`,
+                  }}
+                />
+              </div>
+              <div className="member-summary-sub tabular">
+                {lang === 'om'
+                  ? `Arg: ${memberOverview.attPresent} · Hayy: ${memberOverview.attExcused} · Haf: ${memberOverview.attAbsent}`
+                  : `Present: ${memberOverview.attPresent} · Excused: ${memberOverview.attExcused} · Absent: ${memberOverview.attAbsent}`}
+              </div>
+            </div>
+          )}
+
+          {memberOverview.contribSessions > 0 && (
+            <div className="member-summary-box">
+              <div className="member-summary-top">
+                <span className="member-summary-label">
+                  {lang === 'om' ? 'Buusii koo' : 'My Contributions'}
+                </span>
+                <span className="member-summary-val tabular">
+                  {memberOverview.contribPaid}/{memberOverview.contribSessions} (
+                  {Math.round((memberOverview.contribPaid / memberOverview.contribSessions) * 100)}%)
+                </span>
+              </div>
+              <div className="progress-track">
+                <div
+                  className={`progress-fill ${memberOverview.contribPaid >= memberOverview.contribSessions ? 'done' : ''}`}
+                  style={{
+                    width: `${Math.min(100, Math.round((memberOverview.contribPaid / memberOverview.contribSessions) * 100))}%`,
+                  }}
+                />
+              </div>
+              <div className="member-summary-sub tabular">
+                {memberOverview.contribExpected > 0
+                  ? `${formatMoney(memberOverview.contribPaidAmount)} / ${formatMoney(memberOverview.contribExpected)} ${currencyLabel}`
+                  : `${formatMoney(memberOverview.contribPaidAmount)} ${currencyLabel}`}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       <div className="add-bar">
         <span className="section-meta tabular">
-          {filtered.length} / {stats.activityCount} · {formatMoney(filteredTotalBudget)}{' '}
-          {t.currencyShort}
+          {isPlanAdmin
+            ? `${filtered.length} / ${stats.activityCount} · ${formatMoney(filteredTotalBudget)} ${t.currencyShort}`
+            : lang === 'om'
+              ? `Hojiiwwan ${filtered.length} / ${stats.activityCount}`
+              : `${filtered.length} / ${stats.activityCount} activities`}
         </span>
-        {canCreate ? (
+        {isPlanAdmin && canCreate ? (
           <button type="button" className="primary-btn" onClick={onAddActivity}>
             <Plus size={16} aria-hidden="true" />
             {t.addActivity}
           </button>
-        ) : (
-          <span className="badge badge-neutral">{t.auth.readOnlyHint}</span>
-        )}
+        ) : null}
       </div>
 
       {stats.activityCount === 0 ? (
@@ -445,11 +554,20 @@ export function ActivitiesTab({
             const pct =
               item.quantity > 0 ? Math.min(100, Math.round((item.completedCount / item.quantity) * 100)) : 0;
             const isDone = item.quantity > 0 && item.completedCount >= item.quantity;
+            const isContribItem =
+              item.category === 'contribution' ||
+              Boolean(item.contributionAmount && item.contributionAmount > 0);
+            const my = !isPlanAdmin ? getMemberParticipation(item, currentUserId) : null;
+            const myDoneCount = my ? (isContribItem ? my.paid : my.present) : 0;
+            const myPct = my
+              ? Math.min(100, Math.round((myDoneCount / my.totalSessions) * 100))
+              : 0;
+            const myIsDone = my ? myDoneCount >= my.totalSessions : false;
 
             return (
               <article
                 key={item.id}
-                className={`activity-card ${isDone ? 'is-done' : ''}`}
+                className={`activity-card ${(isPlanAdmin ? isDone : my ? myIsDone : isDone) ? 'is-done' : ''}`}
               >
                 <button
                   type="button"
@@ -486,61 +604,51 @@ export function ActivitiesTab({
                       )}
                       {item.contributionAmount && item.contributionAmount > 0 ? (
                         <span className="badge badge-tbd tabular">
-                          {formatMoney(item.contributionAmount)} {plan.currencyLabel || t.currencyShort}
+                          {formatMoney(item.contributionAmount)} {currencyLabel}
                         </span>
                       ) : null}
-                      {item.attendanceEnabled && (
+                      {isPlanAdmin && item.attendanceEnabled && (
                         <span className="badge badge-accent">
                           <UserCheck size={10} aria-hidden="true" />
-                          {item.category === 'contribution' || (item.contributionAmount && item.contributionAmount > 0)
-                            ? t.attendance.contribBtn
-                            : t.attendance.openBtn}
+                          {isContribItem ? t.attendance.contribBtn : t.attendance.openBtn}
                         </span>
                       )}
-                      {(() => {
-                        const my = getMemberParticipation(item, currentUserId);
-                        if (!my) return null;
-                        const isContribItem =
-                          item.category === 'contribution' ||
-                          Boolean(item.contributionAmount && item.contributionAmount > 0);
-                        if (my.recorded === 0) {
-                          return (
-                            <span className="badge badge-neutral tabular">
-                              {lang === 'om' ? `Koo: 0/${my.totalSessions}` : `My: 0/${my.totalSessions}`}
-                            </span>
-                          );
-                        }
-                        if (isContribItem) {
-                          const amtLabel =
-                            my.paidAmount > 0
-                              ? ` · ${formatMoney(my.paidAmount)} ${plan.currencyLabel || t.currencyShort}`
-                              : '';
-                          return (
-                            <span className={`badge tabular ${my.paid > 0 ? 'badge-free' : 'badge-blocked'}`}>
-                              {lang === 'om'
-                                ? `Buusii koo: ${my.paid}/${my.totalSessions}${amtLabel}`
-                                : `My: ${my.paid}/${my.totalSessions} paid${amtLabel}`}
-                            </span>
-                          );
-                        }
-                        return (
-                          <span className={`badge tabular ${my.absent > 0 ? 'badge-tbd' : 'badge-free'}`}>
-                            {lang === 'om'
-                              ? `Hordoffii koo: ${my.present}/${my.totalSessions}`
-                              : `My: ${my.present}/${my.totalSessions} present`}
-                          </span>
-                        );
-                      })()}
-                      {item.plannedCost === null && (
+                      {isPlanAdmin && item.plannedCost === null && (
                         <span className="badge badge-tbd">{t.costTbd}</span>
                       )}
-                      {item.plannedCost === 0 && (
+                      {isPlanAdmin && item.plannedCost === 0 && (
                         <span className="badge badge-free">{t.costFree}</span>
                       )}
                     </div>
                   </div>
                   <div className="activity-cost-col">
-                    {item.plannedCost !== null && item.plannedCost > 0 ? (
+                    {!isPlanAdmin && my ? (
+                      isContribItem ? (
+                        <>
+                          <div
+                            className="activity-cost-val tabular"
+                            style={{ color: my.paid > 0 ? 'var(--success-text)' : 'var(--text-muted)' }}
+                          >
+                            {my.paidAmount > 0 ? formatMoney(my.paidAmount) : `${myPct}%`}
+                          </div>
+                          <div className="activity-cost-unit">
+                            {my.paidAmount > 0 ? currencyLabel : lang === 'om' ? 'kaffalame' : 'paid'}
+                          </div>
+                        </>
+                      ) : (
+                        <>
+                          <div
+                            className="activity-cost-val tabular"
+                            style={{ color: my.present > 0 ? 'var(--success-text)' : 'var(--text-muted)' }}
+                          >
+                            {myPct}%
+                          </div>
+                          <div className="activity-cost-unit">
+                            {lang === 'om' ? 'hordoffii' : 'attended'}
+                          </div>
+                        </>
+                      )
+                    ) : item.plannedCost !== null && item.plannedCost > 0 ? (
                       <>
                         <div className="activity-cost-val tabular">
                           {formatMoney(item.plannedCost)}
@@ -563,42 +671,69 @@ export function ActivitiesTab({
                 </button>
 
                 <div className="activity-card-footer">
-                  <div className="progress-inline">
-                    <div className="progress-inline-label">
-                      <span>
-                        {isDone
-                          ? t.statusLabels.done
-                          : item.completedCount > 0
-                            ? t.statusLabels.inProgress
-                            : t.statusLabels.planned}
-                      </span>
-                      <span className="tabular">
-                        {item.completedCount}/{item.quantity} ({pct}%)
-                      </span>
+                  {!isPlanAdmin && my ? (
+                    <div className="progress-inline">
+                      <div className="progress-inline-label">
+                        <span>
+                          {isContribItem
+                            ? lang === 'om'
+                              ? `Buusii koo: ${my.paid}/${my.totalSessions}`
+                              : `My Paid: ${my.paid}/${my.totalSessions}`
+                            : lang === 'om'
+                              ? `Arg: ${my.present} · Hayy: ${my.excused} · Haf: ${my.absent}`
+                              : `P: ${my.present} · E: ${my.excused} · A: ${my.absent}`}
+                        </span>
+                        <span className="tabular">{myPct}%</span>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className={`progress-fill ${myIsDone ? 'done' : ''}`}
+                          style={{ width: `${myPct}%` }}
+                        />
+                      </div>
                     </div>
-                    <div className="progress-track">
-                      <div
-                        className={`progress-fill ${isDone ? 'done' : ''}`}
-                        style={{ width: `${pct}%` }}
-                      />
+                  ) : (
+                    <div className="progress-inline">
+                      <div className="progress-inline-label">
+                        <span>
+                          {isDone
+                            ? t.statusLabels.done
+                            : item.completedCount > 0
+                              ? t.statusLabels.inProgress
+                              : t.statusLabels.planned}
+                        </span>
+                        <span className="tabular">
+                          {item.completedCount}/{item.quantity} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="progress-track">
+                        <div
+                          className={`progress-fill ${isDone ? 'done' : ''}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {item.attendanceEnabled && (
                     <button
                       type="button"
-                      className="preset-btn primary"
+                      className={`preset-btn ${isPlanAdmin ? 'primary' : ''}`}
                       style={{ height: 28, padding: '0 9px', flexShrink: 0 }}
                       onClick={() => onOpenAttendance(item)}
                     >
                       <UserCheck size={12} aria-hidden="true" />
-                      {item.category === 'contribution'
-                        ? t.attendance.contribBtn
-                        : t.attendance.openBtn}
+                      {!isPlanAdmin
+                        ? lang === 'om'
+                          ? 'Koo ilaali'
+                          : 'My Record'
+                        : isContribItem
+                          ? t.attendance.contribBtn
+                          : t.attendance.openBtn}
                     </button>
                   )}
 
-                  {canTrackProgress && !item.attendanceEnabled && (
+                  {isPlanAdmin && canTrackProgress && !item.attendanceEnabled && (
                     <div className="stepper">
                       <button
                         type="button"
