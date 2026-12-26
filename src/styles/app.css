@@ -188,7 +188,7 @@ textarea:focus-visible {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06));
+  background: rgba(255, 255, 255, 0.14);
   border: 1px solid rgba(255, 255, 255, 0.22);
   display: grid;
   place-items: center;
@@ -287,7 +287,7 @@ textarea:focus-visible {
   overflow: hidden;
   border-radius: var(--radius-lg);
   padding: 12px 13px;
-  background: linear-gradient(145deg, var(--navy) 0%, var(--navy-mid) 100%);
+  background: var(--navy);
   color: #ffffff;
   box-shadow: var(--shadow-md);
 }
@@ -1520,6 +1520,9 @@ textarea:focus-visible {
   font-size: 15px;
   font-weight: 700;
   margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sheet-close {
@@ -1536,6 +1539,8 @@ textarea:focus-visible {
 .sheet-body {
   padding: 11px 14px 14px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 120px;
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -2133,9 +2138,9 @@ textarea:focus-visible {
   font-size: 14px;
   font-weight: 700;
   color: var(--text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.25;
 }
 
 .user-meta-row {
@@ -2787,9 +2792,9 @@ textarea:focus-visible {
   color: var(--text);
   min-width: 0;
   flex: 1;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.25;
 }
 
 .att-controls {
@@ -3118,4 +3123,27 @@ textarea:focus-visible {
   width: 18px;
   border-radius: 999px;
   background: var(--accent);
+}
+
+/* UI polish: keyboard safety, tap feedback & announcement date */
+.app-main {
+  scroll-padding-bottom: 110px;
+}
+
+.overview-announcement-date {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.78;
+  margin-top: 2px;
+}
+
+.primary-btn:active,
+.secondary-btn:active,
+.danger-btn:active,
+.settings-list-head:active,
+.switcher-row:active,
+.mini-row:active,
+.nav-item:active {
+  transform: scale(0.985);
+  opacity: 0.92;
 }

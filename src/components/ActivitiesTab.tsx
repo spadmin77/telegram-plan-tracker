@@ -7,7 +7,7 @@ import type {
   PlanDocument,
 } from '../types';
 import type { Strings } from '../lib/i18n';
-import { formatMoney, type PlanStats } from '../lib/format';
+import { formatMoney, getMemberParticipation, type PlanStats } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
 
 interface Props {
@@ -20,6 +20,7 @@ interface Props {
   viewMode: ActivitiesViewMode;
   canCreate: boolean;
   canTrackProgress: boolean;
+  currentUserId?: string;
   onSearchChange: (q: string) => void;
   onFilterChange: (f: ActivityFilter) => void;
   onViewModeChange: (m: ActivitiesViewMode) => void;
@@ -41,6 +42,7 @@ export function ActivitiesTab({
   viewMode,
   canCreate,
   canTrackProgress,
+  currentUserId,
   onSearchChange,
   onFilterChange,
   onViewModeChange,
@@ -297,6 +299,33 @@ export function ActivitiesTab({
                             : t.attendance.openBtn}
                         </span>
                       )}
+                      {(() => {
+                        const my = getMemberParticipation(item, currentUserId);
+                        if (!my) return null;
+                        if (my.recorded === 0) {
+                          return (
+                            <span className="badge badge-neutral tabular">
+                              {lang === 'om' ? `Koo: 0/${my.totalSessions}` : `My: 0/${my.totalSessions}`}
+                            </span>
+                          );
+                        }
+                        if (item.category === 'contribution') {
+                          return (
+                            <span className={`badge tabular ${my.paid > 0 ? 'badge-free' : 'badge-blocked'}`}>
+                              {lang === 'om'
+                                ? `Buusii koo: ${my.paid}/${my.totalSessions}`
+                                : `My: ${my.paid}/${my.totalSessions} paid`}
+                            </span>
+                          );
+                        }
+                        return (
+                          <span className={`badge tabular ${my.absent > 0 ? 'badge-tbd' : 'badge-free'}`}>
+                            {lang === 'om'
+                              ? `Hordoffii koo: ${my.present}/${my.totalSessions}`
+                              : `My: ${my.present}/${my.totalSessions} present`}
+                          </span>
+                        );
+                      })()}
                       {item.plannedCost === null && (
                         <span className="badge badge-tbd">{t.costTbd}</span>
                       )}

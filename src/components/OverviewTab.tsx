@@ -1,7 +1,7 @@
 import { AlertCircle, Bell, ChevronRight, CornerDownRight, FileSpreadsheet, Plus } from 'lucide-react';
 import type { Language, PlanActivity, PlanDocument, PlanSummary, TabId } from '../types';
 import type { Strings } from '../lib/i18n';
-import { formatMoney, type PlanStats } from '../lib/format';
+import { formatHumanDate, formatMoney, type PlanStats } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
 import { BudgetDonut } from './BudgetDonut';
 
@@ -49,7 +49,14 @@ export function OverviewTab({
       {announcement && (
         <section className="overview-announcement" role="status" aria-live="polite">
           <Bell size={14} className="overview-announcement-icon" aria-hidden="true" />
-          <div className="overview-announcement-text">{announcement}</div>
+          <div className="overview-announcement-text">
+            {announcement}
+            {plan.announcementUpdatedAt && (
+              <div className="overview-announcement-date">
+                {formatHumanDate(plan.announcementUpdatedAt)}
+              </div>
+            )}
+          </div>
         </section>
       )}
 

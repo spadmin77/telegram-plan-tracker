@@ -6,6 +6,67 @@ export function formatMoney(value: number): string {
   }).format(Math.round(value));
 }
 
+export function formatHumanDate(raw?: string | null): string {
+  if (!raw) return '';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(d);
+}
+
+export interface MemberParticipationSummary {
+  totalSessions: number;
+  recorded: number;
+  present: number;
+  absent: number;
+  excused: number;
+  paid: number;
+  unpaid: number;
+  paidAmount: number;
+}
+
+export function getMemberParticipation(
+  activity: PlanActivity,
+  userId?: string
+): MemberParticipationSummary | null {
+  if (!activity.attendanceEnabled || !userId) return null;
+  const recs = activity.attendanceRecords || {};
+  let recorded = 0;
+  let present = 0;
+  let absent = 0;
+  let excused = 0;
+  let paid = 0;
+  let unpaid = 0;
+  let paidAmount = 0;
+
+  for (const entries of Object.values(recs)) {
+    const mine = entries?.[userId];
+    if (!mine) continue;
+    recorded += 1;
+    if (mine.status === 'present') present += 1;
+    else if (mine.status === 'absent') absent += 1;
+    else if (mine.status === 'excused') excused += 1;
+    else if (mine.status === 'paid') {
+      paid += 1;
+      if (typeof mine.amount === 'number' && mine.amount > 0) paidAmount += mine.amount;
+    } else if (mine.status === 'unpaid') unpaid += 1;
+  }
+
+  return {
+    totalSessions: Math.max(1, activity.quantity),
+    recorded,
+    present,
+    absent,
+    excused,
+    paid,
+    unpaid,
+    paidAmount,
+  };
+}
+
 export function getUserInitials(firstName: string, lastName?: string): string {
   const f = (firstName.match(/[A-Za-z0-9]/) || [''])[0];
   const l = ((lastName || '').match(/[A-Za-z0-9]/) || [''])[0];
