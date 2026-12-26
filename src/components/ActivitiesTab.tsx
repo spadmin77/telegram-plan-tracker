@@ -1,5 +1,17 @@
-import { useState } from 'react';
-import { Download, FileSpreadsheet, LayoutGrid, Minus, Plus, Search, Table2, Upload, UserCheck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Download,
+  FileSpreadsheet,
+  LayoutGrid,
+  Minus,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  Table2,
+  Upload,
+  UserCheck,
+  X,
+} from 'lucide-react';
 import type {
   ActivitiesViewMode,
   ActivityCategory,
@@ -59,6 +71,41 @@ export function ActivitiesTab({
   const [catFilter, setCatFilter] = useState<ActivityCategory | 'all'>('all');
   const [quarterFilter, setQuarterFilter] = useState<'all' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('all');
   const [trackFilter, setTrackFilter] = useState<'all' | 'attendance' | 'contribution'>('all');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterWrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!filterOpen) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (filterWrapRef.current && !filterWrapRef.current.contains(e.target as Node)) {
+        setFilterOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFilterOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [filterOpen]);
+
+  const activeFilterCount =
+    (filter !== 'all' ? 1 : 0) +
+    (trackFilter !== 'all' ? 1 : 0) +
+    (quarterFilter !== 'all' ? 1 : 0) +
+    (catFilter !== 'all' ? 1 : 0);
+
+  const resetAllFilters = () => {
+    onFilterChange('all');
+    setTrackFilter('all');
+    setQuarterFilter('all');
+    setCatFilter('all');
+  };
 
   const filtered = ordered.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
@@ -125,6 +172,137 @@ export function ActivitiesTab({
             onChange={(e) => onSearchChange(e.target.value)}
           />
         </div>
+        <div className="filter-menu-wrap" ref={filterWrapRef}>
+          <button
+            type="button"
+            className={`filter-toggle-btn ${activeFilterCount > 0 || filterOpen ? 'active' : ''}`}
+            aria-expanded={filterOpen}
+            aria-haspopup="menu"
+            aria-label={lang === 'om' ? 'Calaltuu' : 'Filter'}
+            onClick={() => setFilterOpen((prev) => !prev)}
+          >
+            <SlidersHorizontal size={15} aria-hidden="true" />
+            <span>{lang === 'om' ? 'Calali' : 'Filter'}</span>
+            {activeFilterCount > 0 && (
+              <span className="filter-toggle-badge tabular">{activeFilterCount}</span>
+            )}
+          </button>
+
+          {filterOpen && (
+            <div className="filter-dropdown" role="menu" aria-label="Activity filters">
+              <div className="filter-dropdown-head">
+                <span className="filter-dropdown-title">
+                  {lang === 'om' ? 'Calaltuu' : 'Filters'}
+                </span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {activeFilterCount > 0 && (
+                    <button
+                      type="button"
+                      className="filter-reset-link"
+                      onClick={resetAllFilters}
+                    >
+                      {t.resetFilters}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="filter-close-btn"
+                    aria-label={t.close}
+                    onClick={() => setFilterOpen(false)}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="filter-dropdown-group">
+                <div className="filter-dropdown-label">
+                  {lang === 'om' ? 'Haala' : 'Status'}
+                </div>
+                <div className="filter-dropdown-options">
+                  {filters.map((f) => (
+                    <button
+                      type="button"
+                      key={f.id}
+                      className={`filter-chip ${filter === f.id ? 'active' : ''}`}
+                      onClick={() => onFilterChange(f.id)}
+                    >
+                      <span>{f.label}</span>
+                      <span className="chip-count tabular">{f.count}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="filter-dropdown-group">
+                <div className="filter-dropdown-label">
+                  {lang === 'om' ? 'Hordoffii' : 'Tracking'}
+                </div>
+                <div className="filter-dropdown-options">
+                  <button
+                    type="button"
+                    className={`filter-chip ${trackFilter === 'attendance' ? 'active' : ''}`}
+                    onClick={() =>
+                      setTrackFilter((p) => (p === 'attendance' ? 'all' : 'attendance'))
+                    }
+                  >
+                    {t.attendance.openBtn}
+                  </button>
+                  <button
+                    type="button"
+                    className={`filter-chip ${trackFilter === 'contribution' ? 'active' : ''}`}
+                    onClick={() =>
+                      setTrackFilter((p) => (p === 'contribution' ? 'all' : 'contribution'))
+                    }
+                  >
+                    {t.categories.contribution}
+                  </button>
+                </div>
+              </div>
+
+              {activeQuarters.length > 0 && (
+                <div className="filter-dropdown-group">
+                  <div className="filter-dropdown-label">
+                    {lang === 'om' ? 'Kurmaana' : 'Quarter'}
+                  </div>
+                  <div className="filter-dropdown-options">
+                    {activeQuarters.map((qr) => (
+                      <button
+                        key={qr}
+                        type="button"
+                        className={`filter-chip ${quarterFilter === qr ? 'active' : ''}`}
+                        onClick={() => setQuarterFilter((p) => (p === qr ? 'all' : qr))}
+                      >
+                        {qr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {activeCategories.length > 0 && (
+                <div className="filter-dropdown-group">
+                  <div className="filter-dropdown-label">
+                    {lang === 'om' ? 'Gosa' : 'Category'}
+                  </div>
+                  <div className="filter-dropdown-options">
+                    {activeCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`filter-chip ${catFilter === cat ? 'active' : ''}`}
+                        onClick={() => setCatFilter((p) => (p === cat ? 'all' : cat))}
+                      >
+                        {t.categories[cat]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="view-switch" role="group" aria-label="View mode">
           <button
             type="button"
@@ -146,61 +324,6 @@ export function ActivitiesTab({
           </button>
         </div>
       </div>
-
-      <div className="filter-scroll" role="tablist" aria-label="Activity filters">
-        {filters.map((f) => (
-          <button
-            type="button"
-            key={f.id}
-            role="tab"
-            aria-selected={filter === f.id}
-            className={`filter-chip ${filter === f.id ? 'active' : ''}`}
-            onClick={() => onFilterChange(f.id)}
-          >
-            <span>{f.label}</span>
-            <span className="chip-count tabular">{f.count}</span>
-          </button>
-        ))}
-      </div>
-
-      {(activeCategories.length > 1 || activeQuarters.length > 0 || ordered.length > 0) && (
-        <div className="filter-scroll" aria-label="Extra filters" style={{ marginTop: -2 }}>
-          <button
-            type="button"
-            className={`filter-chip ${trackFilter === 'attendance' ? 'active' : ''}`}
-            onClick={() => setTrackFilter((p) => (p === 'attendance' ? 'all' : 'attendance'))}
-          >
-            {t.attendance.openBtn}
-          </button>
-          <button
-            type="button"
-            className={`filter-chip ${trackFilter === 'contribution' ? 'active' : ''}`}
-            onClick={() => setTrackFilter((p) => (p === 'contribution' ? 'all' : 'contribution'))}
-          >
-            {t.categories.contribution}
-          </button>
-          {activeQuarters.map((qr) => (
-            <button
-              key={qr}
-              type="button"
-              className={`filter-chip ${quarterFilter === qr ? 'active' : ''}`}
-              onClick={() => setQuarterFilter((p) => (p === qr ? 'all' : qr))}
-            >
-              {qr}
-            </button>
-          ))}
-          {activeCategories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              className={`filter-chip ${catFilter === cat ? 'active' : ''}`}
-              onClick={() => setCatFilter((p) => (p === cat ? 'all' : cat))}
-            >
-              {t.categories[cat]}
-            </button>
-          ))}
-        </div>
-      )}
 
       <div className="add-bar">
         <span className="section-meta tabular">
@@ -251,7 +374,7 @@ export function ActivitiesTab({
             className="secondary-btn"
             onClick={() => {
               onSearchChange('');
-              onFilterChange('all');
+              resetAllFilters();
             }}
           >
             {t.resetFilters}

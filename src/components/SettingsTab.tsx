@@ -50,8 +50,6 @@ interface Props {
   activePlan: PlanSummary;
   plan: PlanDocument;
   isPlanAdmin: boolean;
-  isSubPlan: boolean;
-  allowSubPlans: boolean;
   inviteCode: string;
   inviteLink: string;
   addToGroupLink: string;
@@ -73,7 +71,6 @@ interface Props {
   onImportClick: () => void;
   onSendToTelegram: (summary: string) => void;
   onRotateInvite: () => Promise<void>;
-  onToggleAllowSubPlans: (next: boolean) => Promise<void>;
   onPostToGroup: () => Promise<void>;
   onUnlinkGroup: () => Promise<void>;
   onResetPlan: () => void;
@@ -87,8 +84,6 @@ export function SettingsTab({
   activePlan,
   plan,
   isPlanAdmin,
-  isSubPlan,
-  allowSubPlans,
   inviteCode,
   inviteLink,
   addToGroupLink,
@@ -110,7 +105,6 @@ export function SettingsTab({
   onImportClick,
   onSendToTelegram,
   onRotateInvite,
-  onToggleAllowSubPlans,
   onPostToGroup,
   onUnlinkGroup,
   onResetPlan,
@@ -313,24 +307,6 @@ export function SettingsTab({
                 <Settings2 size={14} aria-hidden="true" />
                 {t.planMeta.editTitle}
               </button>
-              {!isSubPlan && (
-                <label className="perm-toggle-row compact-perm-row" style={{ borderBottom: 0 }}>
-                  <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
-                    {t.adminTab.allowSubPlansLabel}
-                  </span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={allowSubPlans}
-                    aria-label={t.adminTab.allowSubPlansLabel}
-                    disabled={busyKey !== null}
-                    className={`switch switch-sm ${allowSubPlans ? 'on' : ''}`}
-                    onClick={() => void runBusy('sub-allow', () => onToggleAllowSubPlans(!allowSubPlans))}
-                  >
-                    <span className="switch-thumb" />
-                  </button>
-                </label>
-              )}
             </div>
           )}
         </div>

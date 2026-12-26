@@ -1329,8 +1329,11 @@ export function App() {
                 members={planMembers}
                 defaultMemberPermissions={defaultMemberPerms}
                 platformCreators={platformCreators}
+                isSubPlan={Boolean(activePlanSummary.parentPlanId)}
+                allowSubPlans={allowSubPlans}
                 t={t}
                 loading={adminLoading}
+                onToggleAllowSubPlans={handleToggleAllowSubPlans}
                 onUpdateDefaultPermissions={handleUpdateDefaultPermissions}
                 onUpdateMemberRole={handleUpdateMemberRole}
                 onUpdateMemberStatus={handleUpdateMemberStatus}
@@ -1345,8 +1348,6 @@ export function App() {
                 activePlan={activePlanSummary}
                 plan={plan}
                 isPlanAdmin={Boolean(isPlanAdminOrOwner)}
-                isSubPlan={Boolean(activePlanSummary.parentPlanId)}
-                allowSubPlans={allowSubPlans}
                 inviteCode={inviteCode}
                 inviteLink={inviteLink}
                 addToGroupLink={addToGroupLink}
@@ -1380,7 +1381,6 @@ export function App() {
                 onImportClick={() => importInputRef.current?.click()}
                 onSendToTelegram={handleSendToTelegram}
                 onRotateInvite={handleRotateInvite}
-                onToggleAllowSubPlans={handleToggleAllowSubPlans}
                 onPostToGroup={handlePostToGroup}
                 onUnlinkGroup={handleUnlinkGroup}
                 onResetPlan={() => void handleResetPlan()}

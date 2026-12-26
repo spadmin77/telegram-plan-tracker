@@ -40,8 +40,11 @@ interface Props {
   members: PlanMember[];
   defaultMemberPermissions: PermissionKey[];
   platformCreators: AuthUser[];
+  isSubPlan: boolean;
+  allowSubPlans: boolean;
   t: Strings;
   loading: boolean;
+  onToggleAllowSubPlans: (next: boolean) => Promise<void>;
   onUpdateDefaultPermissions: (permissions: PermissionKey[]) => Promise<void>;
   onUpdateMemberRole: (telegramId: string, role: 'member' | 'admin') => Promise<void>;
   onUpdateMemberStatus: (telegramId: string, status: MemberStatus) => Promise<void>;
@@ -58,8 +61,11 @@ export function AdminTab({
   members,
   defaultMemberPermissions,
   platformCreators,
+  isSubPlan,
+  allowSubPlans,
   t,
   loading,
+  onToggleAllowSubPlans,
   onUpdateDefaultPermissions,
   onUpdateMemberRole,
   onUpdateMemberStatus,
@@ -290,6 +296,25 @@ export function AdminTab({
             </tbody>
           </table>
         </div>
+
+        {!isSubPlan && (
+          <label className="perm-toggle-row compact-perm-row matrix-subplan-row">
+            <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
+              {t.adminTab.allowSubPlansLabel}
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={allowSubPlans}
+              aria-label={t.adminTab.allowSubPlansLabel}
+              disabled={busyKey !== null}
+              className={`switch switch-sm ${allowSubPlans ? 'on' : ''}`}
+              onClick={() => void runBusy('sub-allow', () => onToggleAllowSubPlans(!allowSubPlans))}
+            >
+              <span className="switch-thumb" />
+            </button>
+          </label>
+        )}
       </section>
 
       <section className="card compact-card">
