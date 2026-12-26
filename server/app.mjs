@@ -254,6 +254,15 @@ function sanitizeActivityInput(input, fallbackOrder) {
     input?.attendanceRecords && typeof input.attendanceRecords === 'object'
       ? input.attendanceRecords
       : undefined;
+  const rawActivityDate = String(input?.activityDate || '').trim();
+  const activityDate = /^\d{4}-\d{2}-\d{2}$/.test(rawActivityDate)
+    ? rawActivityDate
+    : new Date().toISOString().slice(0, 10);
+  const completedDates = Array.isArray(input?.completedDates)
+    ? input.completedDates
+        .filter((d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))
+        .slice(0, 366)
+    : undefined;
 
   return {
     activity: {
@@ -271,6 +280,8 @@ function sanitizeActivityInput(input, fallbackOrder) {
       category,
       notes,
       quarter,
+      activityDate,
+      ...(completedDates && completedDates.length > 0 ? { completedDates } : {}),
       attendanceEnabled,
       attendanceMode,
       ...(contributionAmount !== null ? { contributionAmount } : {}),
@@ -1535,7 +1546,22 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
             });
           }
         }
+        const todayStr = new Date().toISOString().slice(0, 10);
+        const dates = Array.isArray(existing.completedDates) ? [...existing.completedDates] : [];
+        if (nextDone > existing.completedCount) {
+          const added = nextDone - existing.completedCount;
+          for (let i = 0; i < added && dates.length < 366; i++) {
+            dates.push(todayStr);
+          }
+        } else if (nextDone < existing.completedCount) {
+          const removed = existing.completedCount - nextDone;
+          for (let i = 0; i < removed && dates.length > 0; i++) {
+            dates.pop();
+          }
+        }
         existing.completedCount = nextDone;
+        if (dates.length > 0) existing.completedDates = dates;
+        else delete existing.completedDates;
         ctx.plan.updatedAt = new Date().toISOString();
         await persist(db);
         return sendJson(res, 200, {

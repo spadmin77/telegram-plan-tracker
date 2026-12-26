@@ -72,6 +72,11 @@ export function ActivitySheet({
   const [category, setCategory] = useState<ActivityCategory>(activity?.category ?? 'other');
   const [categoryTouched, setCategoryTouched] = useState(!isNew);
   const [quarter, setQuarter] = useState<PlanActivity['quarter']>(activity?.quarter ?? '');
+  const [activityDate, setActivityDate] = useState(
+    activity?.activityDate && /^\d{4}-\d{2}-\d{2}$/.test(activity.activityDate)
+      ? activity.activityDate
+      : new Date().toISOString().slice(0, 10)
+  );
   const [notes, setNotes] = useState(activity?.notes ?? '');
   const [attendanceEnabled, setAttendanceEnabled] = useState(Boolean(activity?.attendanceEnabled));
   const [hasContribution, setHasContribution] = useState(
@@ -154,6 +159,8 @@ export function ActivitySheet({
           ? 'contribution'
           : 'attendance',
       contributionAmount: cleanContribution,
+      activityDate,
+      ...(activity?.completedDates ? { completedDates: activity.completedDates } : {}),
       ...(activity?.attendanceRecords ? { attendanceRecords: activity.attendanceRecords } : {}),
     });
   };
@@ -375,6 +382,20 @@ export function ActivitySheet({
                 <option value="Q4">Q4</option>
               </select>
             </div>
+          </div>
+
+          <div className="field">
+            <label htmlFor="f-activity-date" className="field-label">
+              Date
+            </label>
+            <input
+              id="f-activity-date"
+              type="date"
+              className="field-input"
+              disabled={!allowMeta}
+              value={activityDate}
+              onChange={(e) => setActivityDate(e.target.value)}
+            />
           </div>
 
           <label className="perm-toggle-row compact-perm-row" style={{ borderTop: '1px solid var(--border)', paddingTop: 9 }}>

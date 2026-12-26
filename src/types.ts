@@ -209,6 +209,8 @@ export interface PlanActivity {
   category: ActivityCategory;
   notes: string;
   quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | '';
+  activityDate?: string;
+  completedDates?: string[];
   attendanceEnabled?: boolean;
   attendanceMode?: AttendanceMode;
   contributionAmount?: number | null;

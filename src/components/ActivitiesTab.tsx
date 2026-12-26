@@ -21,7 +21,7 @@ import type {
   PlanDocument,
 } from '../types';
 import type { Strings } from '../lib/i18n';
-import { formatMoney, getMemberParticipation, type PlanStats } from '../lib/format';
+import { formatHumanDate, formatMoney, getMemberParticipation, type PlanStats } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
 
 interface Props {
@@ -473,6 +473,17 @@ export function ActivitiesTab({
                       </span>
                       <span className="badge badge-neutral">{t.categories[item.category]}</span>
                       {item.quarter && <span className="badge badge-accent">{item.quarter}</span>}
+                      {item.activityDate && (
+                        <span className="badge badge-neutral tabular">
+                          {formatHumanDate(item.activityDate)}
+                        </span>
+                      )}
+                      {item.completedDates && item.completedDates.length > 0 && (
+                        <span className="badge badge-free tabular">
+                          {lang === 'om' ? 'Xumurame: ' : 'Marked: '}
+                          {formatHumanDate(item.completedDates[item.completedDates.length - 1])}
+                        </span>
+                      )}
                       {item.contributionAmount && item.contributionAmount > 0 ? (
                         <span className="badge badge-tbd tabular">
                           {formatMoney(item.contributionAmount)} {plan.currencyLabel || t.currencyShort}

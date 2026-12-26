@@ -4,7 +4,6 @@ import type { Strings } from '../lib/i18n';
 import { formatHumanDate, formatMoney, type PlanStats } from '../lib/format';
 import { CategoryIcon } from './CategoryIcon';
 import { BudgetDonut } from './BudgetDonut';
-import { PlanCalendar } from './PlanCalendar';
 
 interface Props {
   plan: PlanDocument;
@@ -179,8 +178,6 @@ export function OverviewTab({
           )}
         </section>
       )}
-
-      <PlanCalendar plan={plan} lang={lang} onSelectActivity={onSelectActivity} />
 
       {ordered.length === 0 ? (
         <section className="card empty-state">
