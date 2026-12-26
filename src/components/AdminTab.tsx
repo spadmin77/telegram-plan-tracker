@@ -293,28 +293,37 @@ export function AdminTab({
                   </tr>
                 );
               })}
+              {!isSubPlan && (
+                <tr>
+                  <td>{t.adminTab.allowSubPlansLabel}</td>
+                  <td className="center">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={allowSubPlans}
+                      aria-label={t.adminTab.allowSubPlansLabel}
+                      disabled={busyKey !== null}
+                      className={`switch switch-sm ${allowSubPlans ? 'on' : ''}`}
+                      onClick={() => void runBusy('sub-allow', () => onToggleAllowSubPlans(!allowSubPlans))}
+                    >
+                      <span className="switch-thumb" />
+                    </button>
+                  </td>
+                  <td className="center">
+                    <span className="matrix-check" aria-label={t.adminTab.allowAll}>
+                      <Check size={14} aria-hidden="true" />
+                    </span>
+                  </td>
+                  <td className="center">
+                    <span className="matrix-check super" aria-label={t.adminTab.allowAll}>
+                      <Check size={14} aria-hidden="true" />
+                    </span>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
-
-        {!isSubPlan && (
-          <label className="perm-toggle-row compact-perm-row matrix-subplan-row">
-            <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
-              {t.adminTab.allowSubPlansLabel}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={allowSubPlans}
-              aria-label={t.adminTab.allowSubPlansLabel}
-              disabled={busyKey !== null}
-              className={`switch switch-sm ${allowSubPlans ? 'on' : ''}`}
-              onClick={() => void runBusy('sub-allow', () => onToggleAllowSubPlans(!allowSubPlans))}
-            >
-              <span className="switch-thumb" />
-            </button>
-          </label>
-        )}
       </section>
 
       <section className="card compact-card">
