@@ -23,7 +23,14 @@ export function AttendanceSheet({
   onSave,
   onClose,
 }: Props) {
-  const isContribution = activity.category === 'contribution' || activity.attendanceMode === 'contribution';
+  const defaultContribAmount =
+    typeof activity.contributionAmount === 'number' && activity.contributionAmount > 0
+      ? activity.contributionAmount
+      : null;
+  const isContribution =
+    activity.category === 'contribution' ||
+    activity.attendanceMode === 'contribution' ||
+    defaultContribAmount !== null;
   const totalSessions = Math.max(1, activity.quantity);
   const records = useMemo(() => activity.attendanceRecords || {}, [activity.attendanceRecords]);
 
@@ -84,14 +91,22 @@ export function AttendanceSheet({
   const setStatus = (person: { id: string; name: string }, status: AttendanceStatus) => {
     if (!canEdit) return;
     setError(null);
-    setEntries((prev) => ({
-      ...prev,
-      [person.id]: {
-        ...prev[person.id],
-        name: person.name,
-        status,
-      },
-    }));
+    setEntries((prev) => {
+      const existing = prev[person.id];
+      const autoAmount =
+        status === 'paid' && (existing?.amount === undefined || existing?.amount === null) && defaultContribAmount !== null
+          ? defaultContribAmount
+          : existing?.amount;
+      return {
+        ...prev,
+        [person.id]: {
+          ...existing,
+          name: person.name,
+          status,
+          ...(autoAmount !== undefined ? { amount: autoAmount } : {}),
+        },
+      };
+    });
   };
 
   const setAmount = (person: { id: string; name: string }, raw: string) => {
@@ -129,18 +144,23 @@ export function AttendanceSheet({
   const summary = useMemo(() => {
     let present = 0;
     let absent = 0;
+    let excused = 0;
     let paid = 0;
+    let unpaid = 0;
     let totalAmount = 0;
     for (const entry of Object.values(entries)) {
       if (entry.status === 'present') present++;
       if (entry.status === 'absent') absent++;
+      if (entry.status === 'excused') excused++;
       if (entry.status === 'paid') {
         paid++;
         if (typeof entry.amount === 'number' && entry.amount > 0) totalAmount += entry.amount;
       }
+      if (entry.status === 'unpaid') unpaid++;
     }
-    return { present, absent, paid, totalAmount };
-  }, [entries]);
+    const expected = defaultContribAmount !== null ? people.length * defaultContribAmount : 0;
+    return { present, absent, excused, paid, unpaid, totalAmount, expected };
+  }, [entries, defaultContribAmount, people.length]);
 
   const handleSubmit = async () => {
     if (people.length === 0) {
@@ -218,6 +238,12 @@ export function AttendanceSheet({
             {isContribution ? (
               <>
                 <span className="badge badge-free">{t.attendance.summaryPaid(summary.paid)}</span>
+                <span className="badge badge-blocked">{t.attendance.unpaid}: {summary.unpaid}</span>
+                {summary.expected > 0 && (
+                  <span className="badge badge-neutral">
+                    Expected: {formatMoney(summary.expected)} {currencyLabel}
+                  </span>
+                )}
                 {summary.totalAmount > 0 && (
                   <span className="badge badge-accent">
                     {t.attendance.summaryTotal(`${formatMoney(summary.totalAmount)} ${currencyLabel}`)}
@@ -228,6 +254,9 @@ export function AttendanceSheet({
               <>
                 <span className="badge badge-free">{t.attendance.summaryPresent(summary.present)}</span>
                 <span className="badge badge-blocked">{t.attendance.summaryAbsent(summary.absent)}</span>
+                <span className="badge badge-tbd">
+                  {t.attendance.excused}: {summary.excused}
+                </span>
               </>
             )}
           </div>

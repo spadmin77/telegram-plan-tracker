@@ -21,6 +21,7 @@ export interface ReportActivityRow {
   excused: number;
   paid: number;
   unpaid: number;
+  expectedAmount: number;
   collectedAmount: number;
 }
 
@@ -38,6 +39,7 @@ export interface PlanReport {
   excused: number;
   paid: number;
   unpaid: number;
+  expectedAmount: number;
   collectedAmount: number;
   rows: ReportActivityRow[];
 }
@@ -103,6 +105,9 @@ export function resolveReportRange(filter: ReportFilter): { from: string; to: st
 }
 
 function recordKeyInRange(key: string, from: string, to: string): boolean {
+  if (/^s\d+$/i.test(key)) {
+    return true;
+  }
   if (/^\d{4}-\d{2}-\d{2}$/.test(key)) {
     return key >= from && key <= to;
   }
@@ -144,6 +149,7 @@ export function buildPlanReport(plan: PlanDocument, filter: ReportFilter): PlanR
   let excused = 0;
   let paid = 0;
   let unpaid = 0;
+  let expectedAmount = 0;
   let collectedAmount = 0;
 
   const sorted = [...plan.activities].sort((a, b) => a.order - b.order);
@@ -173,6 +179,12 @@ export function buildPlanReport(plan: PlanDocument, filter: ReportFilter): PlanR
       }
     }
 
+    const perMemberAmt =
+      typeof act.contributionAmount === 'number' && act.contributionAmount > 0
+        ? act.contributionAmount
+        : 0;
+    const aExpected = perMemberAmt > 0 ? (aPaid + aUnpaid) * perMemberAmt : 0;
+
     const matchesQuarter =
       filter.period === 'yearly' ||
       (filter.period === 'quarterly' && (!act.quarter || act.quarter === filter.quarter)) ||
@@ -189,6 +201,7 @@ export function buildPlanReport(plan: PlanDocument, filter: ReportFilter): PlanR
       excused: aExcused,
       paid: aPaid,
       unpaid: aUnpaid,
+      expectedAmount: aExpected,
       collectedAmount: aCollected,
     });
 
@@ -201,6 +214,7 @@ export function buildPlanReport(plan: PlanDocument, filter: ReportFilter): PlanR
     excused += aExcused;
     paid += aPaid;
     unpaid += aUnpaid;
+    expectedAmount += aExpected;
     collectedAmount += aCollected;
   }
 
@@ -218,6 +232,7 @@ export function buildPlanReport(plan: PlanDocument, filter: ReportFilter): PlanR
     excused,
     paid,
     unpaid,
+    expectedAmount,
     collectedAmount,
     rows,
   };
@@ -237,8 +252,11 @@ export function formatReportText(plan: PlanDocument, report: PlanReport): string
   if (report.present + report.absent + report.excused > 0) {
     lines.push(`Attendance: Present ${report.present}, Absent ${report.absent}, Excused ${report.excused}`);
   }
-  if (report.paid + report.unpaid > 0 || report.collectedAmount > 0) {
-    lines.push(`Contributions: Paid ${report.paid}, Unpaid ${report.unpaid}, Total ${formatMoney(report.collectedAmount)} ${cur}`);
+  if (report.paid + report.unpaid > 0 || report.collectedAmount > 0 || report.expectedAmount > 0) {
+    const remaining = Math.max(0, report.expectedAmount - report.collectedAmount);
+    lines.push(
+      `Contributions: Paid ${report.paid}, Unpaid ${report.unpaid}, Expected ${formatMoney(report.expectedAmount)} ${cur}, Collected ${formatMoney(report.collectedAmount)} ${cur}, Remaining ${formatMoney(remaining)} ${cur}`
+    );
   }
   return lines.join('\n');
 }
@@ -262,7 +280,9 @@ export function downloadReportCsv(plan: PlanDocument, report: PlanReport): void 
     'Excused',
     'Paid',
     'Unpaid',
+    'Expected',
     'Collected',
+    'Remaining',
   ];
   const lines = [
     headers.map(esc).join(','),
@@ -280,7 +300,9 @@ export function downloadReportCsv(plan: PlanDocument, report: PlanReport): void 
         r.excused,
         r.paid,
         r.unpaid,
+        r.expectedAmount,
         r.collectedAmount,
+        Math.max(0, r.expectedAmount - r.collectedAmount),
       ]
         .map(esc)
         .join(',')

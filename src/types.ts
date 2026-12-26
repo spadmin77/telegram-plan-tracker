@@ -211,6 +211,7 @@ export interface PlanActivity {
   quarter?: 'Q1' | 'Q2' | 'Q3' | 'Q4' | '';
   attendanceEnabled?: boolean;
   attendanceMode?: AttendanceMode;
+  contributionAmount?: number | null;
   attendanceRecords?: Record<string, Record<string, AttendanceEntry>>;
 }
 

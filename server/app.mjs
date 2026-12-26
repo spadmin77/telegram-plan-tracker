@@ -235,6 +235,13 @@ function sanitizeActivityInput(input, fallbackOrder) {
     actualCost = Math.round(num);
   }
 
+  let contributionAmount = null;
+  if (input?.contributionAmount !== null && input?.contributionAmount !== undefined && input?.contributionAmount !== '') {
+    const num = Number(input.contributionAmount);
+    if (!Number.isFinite(num) || num < 0) return { error: 'Contribution amount must be non-negative' };
+    contributionAmount = num > 0 ? Math.round(num) : null;
+  }
+
   const category = VALID_CATEGORIES.has(input?.category) ? input.category : 'other';
   const quarter = VALID_QUARTERS.has(input?.quarter) ? input.quarter : '';
   const notes = String(input?.notes ?? '').trim().slice(0, 1000);
@@ -266,6 +273,7 @@ function sanitizeActivityInput(input, fallbackOrder) {
       quarter,
       attendanceEnabled,
       attendanceMode,
+      ...(contributionAmount !== null ? { contributionAmount } : {}),
       ...(attendanceRecords ? { attendanceRecords } : {}),
     },
   };
@@ -1612,6 +1620,10 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
                   body.attendanceMode !== undefined
                     ? body.attendanceMode
                     : existing.attendanceMode,
+                contributionAmount:
+                  body.contributionAmount !== undefined
+                    ? body.contributionAmount
+                    : existing.contributionAmount,
               }
             : {}),
           attendanceRecords: existing.attendanceRecords,

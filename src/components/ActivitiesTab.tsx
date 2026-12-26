@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { Download, FileSpreadsheet, LayoutGrid, Minus, Plus, Search, Table2, Upload, UserCheck } from 'lucide-react';
 import type {
   ActivitiesViewMode,
+  ActivityCategory,
   ActivityFilter,
   Language,
   PlanActivity,
@@ -54,6 +56,9 @@ export function ActivitiesTab({
   onOpenAttendance,
 }: Props) {
   const ordered = [...plan.activities].sort((a, b) => a.order - b.order);
+  const [catFilter, setCatFilter] = useState<ActivityCategory | 'all'>('all');
+  const [quarterFilter, setQuarterFilter] = useState<'all' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('all');
+  const [trackFilter, setTrackFilter] = useState<'all' | 'attendance' | 'contribution'>('all');
 
   const filtered = ordered.filter((item) => {
     const q = searchQuery.trim().toLowerCase();
@@ -62,6 +67,16 @@ export function ActivitiesTab({
       const hitEn = (item.titleEn || '').toLowerCase().includes(q);
       const hitCat = t.categories[item.category].toLowerCase().includes(q);
       if (!hitTitle && !hitEn && !hitCat) return false;
+    }
+    if (catFilter !== 'all' && item.category !== catFilter) return false;
+    if (quarterFilter !== 'all' && item.quarter !== quarterFilter) return false;
+    if (trackFilter === 'attendance' && !item.attendanceEnabled) return false;
+    if (
+      trackFilter === 'contribution' &&
+      item.category !== 'contribution' &&
+      !(item.contributionAmount && item.contributionAmount > 0)
+    ) {
+      return false;
     }
     switch (filter) {
       case 'budgeted':
@@ -76,6 +91,11 @@ export function ActivitiesTab({
         return true;
     }
   });
+
+  const activeCategories = [...new Set(ordered.map((a) => a.category))];
+  const activeQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const).filter((qr) =>
+    ordered.some((a) => a.quarter === qr)
+  );
 
   const filters: { id: ActivityFilter; label: string; count: number }[] = [
     { id: 'all', label: t.filters.all, count: stats.activityCount },
@@ -142,6 +162,45 @@ export function ActivitiesTab({
           </button>
         ))}
       </div>
+
+      {(activeCategories.length > 1 || activeQuarters.length > 0 || ordered.length > 0) && (
+        <div className="filter-scroll" aria-label="Extra filters" style={{ marginTop: -2 }}>
+          <button
+            type="button"
+            className={`filter-chip ${trackFilter === 'attendance' ? 'active' : ''}`}
+            onClick={() => setTrackFilter((p) => (p === 'attendance' ? 'all' : 'attendance'))}
+          >
+            {t.attendance.openBtn}
+          </button>
+          <button
+            type="button"
+            className={`filter-chip ${trackFilter === 'contribution' ? 'active' : ''}`}
+            onClick={() => setTrackFilter((p) => (p === 'contribution' ? 'all' : 'contribution'))}
+          >
+            {t.categories.contribution}
+          </button>
+          {activeQuarters.map((qr) => (
+            <button
+              key={qr}
+              type="button"
+              className={`filter-chip ${quarterFilter === qr ? 'active' : ''}`}
+              onClick={() => setQuarterFilter((p) => (p === qr ? 'all' : qr))}
+            >
+              {qr}
+            </button>
+          ))}
+          {activeCategories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`filter-chip ${catFilter === cat ? 'active' : ''}`}
+              onClick={() => setCatFilter((p) => (p === cat ? 'all' : cat))}
+            >
+              {t.categories[cat]}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="add-bar">
         <span className="section-meta tabular">
@@ -291,10 +350,15 @@ export function ActivitiesTab({
                       </span>
                       <span className="badge badge-neutral">{t.categories[item.category]}</span>
                       {item.quarter && <span className="badge badge-accent">{item.quarter}</span>}
+                      {item.contributionAmount && item.contributionAmount > 0 ? (
+                        <span className="badge badge-tbd tabular">
+                          {formatMoney(item.contributionAmount)} {plan.currencyLabel || t.currencyShort}
+                        </span>
+                      ) : null}
                       {item.attendanceEnabled && (
                         <span className="badge badge-accent">
                           <UserCheck size={10} aria-hidden="true" />
-                          {item.category === 'contribution'
+                          {item.category === 'contribution' || (item.contributionAmount && item.contributionAmount > 0)
                             ? t.attendance.contribBtn
                             : t.attendance.openBtn}
                         </span>
@@ -302,6 +366,9 @@ export function ActivitiesTab({
                       {(() => {
                         const my = getMemberParticipation(item, currentUserId);
                         if (!my) return null;
+                        const isContribItem =
+                          item.category === 'contribution' ||
+                          Boolean(item.contributionAmount && item.contributionAmount > 0);
                         if (my.recorded === 0) {
                           return (
                             <span className="badge badge-neutral tabular">
@@ -309,12 +376,16 @@ export function ActivitiesTab({
                             </span>
                           );
                         }
-                        if (item.category === 'contribution') {
+                        if (isContribItem) {
+                          const amtLabel =
+                            my.paidAmount > 0
+                              ? ` · ${formatMoney(my.paidAmount)} ${plan.currencyLabel || t.currencyShort}`
+                              : '';
                           return (
                             <span className={`badge tabular ${my.paid > 0 ? 'badge-free' : 'badge-blocked'}`}>
                               {lang === 'om'
-                                ? `Buusii koo: ${my.paid}/${my.totalSessions}`
-                                : `My: ${my.paid}/${my.totalSessions} paid`}
+                                ? `Buusii koo: ${my.paid}/${my.totalSessions}${amtLabel}`
+                                : `My: ${my.paid}/${my.totalSessions} paid${amtLabel}`}
                             </span>
                           );
                         }

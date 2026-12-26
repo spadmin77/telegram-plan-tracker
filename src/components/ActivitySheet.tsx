@@ -74,6 +74,14 @@ export function ActivitySheet({
   const [quarter, setQuarter] = useState<PlanActivity['quarter']>(activity?.quarter ?? '');
   const [notes, setNotes] = useState(activity?.notes ?? '');
   const [attendanceEnabled, setAttendanceEnabled] = useState(Boolean(activity?.attendanceEnabled));
+  const [hasContribution, setHasContribution] = useState(
+    Boolean(activity?.contributionAmount && activity.contributionAmount > 0)
+  );
+  const [contributionAmount, setContributionAmount] = useState(
+    activity?.contributionAmount && activity.contributionAmount > 0
+      ? String(activity.contributionAmount)
+      : ''
+  );
   const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = () => {
@@ -117,6 +125,16 @@ export function ActivitySheet({
       cleanActual = Math.round(parsedActual);
     }
 
+    let cleanContribution: number | null = null;
+    if (hasContribution && contributionAmount.trim() !== '') {
+      const parsedContrib = Number(contributionAmount.replace(/,/g, '').trim());
+      if (Number.isNaN(parsedContrib) || parsedContrib < 0) {
+        setError(t.validation.costInvalid);
+        return;
+      }
+      cleanContribution = parsedContrib > 0 ? Math.round(parsedContrib) : null;
+    }
+
     setError(null);
     onSave({
       id: activity?.id ?? `act-${Date.now()}`,
@@ -131,7 +149,11 @@ export function ActivitySheet({
       quarter,
       notes: notes.trim(),
       attendanceEnabled,
-      attendanceMode: (categoryTouched ? category : guessCategory(trimmed)) === 'contribution' ? 'contribution' : 'attendance',
+      attendanceMode:
+        (categoryTouched ? category : guessCategory(trimmed)) === 'contribution' || cleanContribution !== null
+          ? 'contribution'
+          : 'attendance',
+      contributionAmount: cleanContribution,
       ...(activity?.attendanceRecords ? { attendanceRecords: activity.attendanceRecords } : {}),
     });
   };
@@ -371,6 +393,41 @@ export function ActivitySheet({
               <span className="switch-thumb" />
             </button>
           </label>
+
+          <label className="perm-toggle-row compact-perm-row" style={{ paddingTop: 6 }}>
+            <span className="perm-toggle-label" style={{ fontWeight: 600 }}>
+              Has contribution amount
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hasContribution}
+              aria-label="Has contribution amount"
+              disabled={!allowCost}
+              className={`switch switch-sm ${hasContribution ? 'on' : ''}`}
+              onClick={() => setHasContribution((prev) => !prev)}
+            >
+              <span className="switch-thumb" />
+            </button>
+          </label>
+
+          {hasContribution && (
+            <div className="field">
+              <label htmlFor="f-contrib" className="field-label">
+                Contribution amount (per member)
+              </label>
+              <input
+                id="f-contrib"
+                type="text"
+                inputMode="numeric"
+                className="field-input tabular"
+                placeholder="e.g. 500"
+                disabled={!allowCost}
+                value={contributionAmount}
+                onChange={(e) => setContributionAmount(e.target.value.replace(/[^\d,]/g, ''))}
+              />
+            </div>
+          )}
 
           <div className="field">
             <label htmlFor="f-notes" className="field-label">

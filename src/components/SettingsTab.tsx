@@ -779,31 +779,48 @@ export function SettingsTab({
                 </div>
               </div>
 
-              {(report.present + report.absent + report.excused > 0 ||
-                report.paid + report.unpaid > 0 ||
-                report.collectedAmount > 0) && (
+              {report.present + report.absent + report.excused > 0 && (
                 <div className="att-summary-pills tabular" style={{ justifyContent: 'flex-start', paddingBottom: 0 }}>
-                  {report.present + report.absent + report.excused > 0 && (
-                    <>
-                      <span className="badge badge-free">{t.attendance.summaryPresent(report.present)}</span>
-                      <span className="badge badge-blocked">{t.attendance.summaryAbsent(report.absent)}</span>
-                      {report.excused > 0 && (
-                        <span className="badge badge-tbd">
-                          {t.attendance.excused}: {report.excused}
-                        </span>
-                      )}
-                    </>
-                  )}
-                  {(report.paid + report.unpaid > 0 || report.collectedAmount > 0) && (
-                    <>
-                      <span className="badge badge-free">{t.attendance.summaryPaid(report.paid)}</span>
-                      {report.collectedAmount > 0 && (
-                        <span className="badge badge-accent">
-                          {t.attendance.summaryTotal(`${formatMoney(report.collectedAmount)} ${plan.currencyLabel || 'ETB'}`)}
-                        </span>
-                      )}
-                    </>
-                  )}
+                  <span className="badge badge-free">{t.attendance.summaryPresent(report.present)}</span>
+                  <span className="badge badge-blocked">{t.attendance.summaryAbsent(report.absent)}</span>
+                  <span className="badge badge-tbd">
+                    {t.attendance.excused}: {report.excused}
+                  </span>
+                </div>
+              )}
+
+              {(report.paid + report.unpaid > 0 || report.collectedAmount > 0 || report.expectedAmount > 0) && (
+                <div className="report-contrib-box tabular">
+                  <div className="field-label" style={{ marginBottom: 4 }}>
+                    {t.reports.contributionsSummary}
+                  </div>
+                  <div className="report-kpi-grid" style={{ marginBottom: 5 }}>
+                    <div className="report-kpi">
+                      <span className="report-kpi-label">Expected</span>
+                      <span className="report-kpi-val">
+                        {formatMoney(report.expectedAmount)} {plan.currencyLabel || 'ETB'}
+                      </span>
+                    </div>
+                    <div className="report-kpi">
+                      <span className="report-kpi-label">Collected</span>
+                      <span className="report-kpi-val" style={{ color: 'var(--success-text)' }}>
+                        {formatMoney(report.collectedAmount)} {plan.currencyLabel || 'ETB'}
+                      </span>
+                    </div>
+                    <div className="report-kpi">
+                      <span className="report-kpi-label">Remaining</span>
+                      <span className="report-kpi-val" style={{ color: 'var(--gold-text)' }}>
+                        {formatMoney(Math.max(0, report.expectedAmount - report.collectedAmount))}{' '}
+                        {plan.currencyLabel || 'ETB'}
+                      </span>
+                    </div>
+                    <div className="report-kpi">
+                      <span className="report-kpi-label">{t.attendance.paid} / {t.attendance.unpaid}</span>
+                      <span className="report-kpi-val">
+                        {report.paid} / {report.unpaid}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               )}
 
@@ -811,14 +828,16 @@ export function SettingsTab({
                 <p className="field-hint" style={{ margin: 0 }}>{t.reports.emptyRange}</p>
               ) : (
                 <div className="report-rows">
-                  {report.rows.slice(0, 8).map((r) => (
+                  {report.rows.slice(0, 12).map((r) => (
                     <div key={r.activity.id} className="report-row">
                       <span className="att-name">
                         {r.activity.order}. {r.activity.title}
                       </span>
                       <span className="field-hint tabular">
+                        {r.collectedAmount > 0
+                          ? `${formatMoney(r.collectedAmount)} ${plan.currencyLabel || 'ETB'} · `
+                          : ''}
                         {r.activity.completedCount}/{r.activity.quantity}
-                        {r.attendanceDates > 0 ? ` · ${t.reports.recordsCount(r.attendanceDates)}` : ''}
                       </span>
                     </div>
                   ))}
