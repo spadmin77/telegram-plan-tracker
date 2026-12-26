@@ -73,6 +73,8 @@ function sendJson(res, status, data, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
     ...extraHeaders,
   });
   res.end(body);
@@ -85,10 +87,38 @@ function parseCookies(req) {
     const idx = part.indexOf('=');
     if (idx <= 0) continue;
     const k = part.slice(0, idx).trim();
-    const v = part.slice(idx + 1).trim();
-    out[k] = decodeURIComponent(v);
+    const rawVal = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(rawVal);
+    } catch {
+      // Ignore malformed percent-encoded cookie values
+    }
   }
   return out;
+}
+
+const rateBuckets = new Map();
+function checkRateLimit(key, maxHits = 30, windowMs = 60_000) {
+  const now = Date.now();
+  // Periodic pruning to avoid unbounded memory growth in warm instances
+  if (rateBuckets.size > 2000) {
+    for (const [k, v] of rateBuckets) {
+      if (v.resetAt <= now) rateBuckets.delete(k);
+    }
+  }
+  const bucket = rateBuckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (bucket.count >= maxHits) return false;
+  bucket.count += 1;
+  return true;
+}
+
+function getClientIp(req) {
+  const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return fwd || req.socket?.remoteAddress || 'unknown';
 }
 
 function extractSessionToken(req) {
@@ -561,12 +591,20 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
   async function issueSessionResponse(req, res, db, user) {
     const { token, tokenHash } = createSessionToken();
     const expiresAt = Date.now() + SESSION_TTL_MS;
-    db.sessions.push({
-      tokenHash,
-      userId: user.telegramId,
-      createdAt: Date.now(),
-      expiresAt,
-    });
+    const userSessions = db.sessions
+      .filter((s) => s.userId === user.telegramId && s.expiresAt > Date.now())
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 9);
+    db.sessions = [
+      ...db.sessions.filter((s) => s.userId !== user.telegramId && s.expiresAt > Date.now()),
+      ...userSessions,
+      {
+        tokenHash,
+        userId: user.telegramId,
+        createdAt: Date.now(),
+        expiresAt,
+      },
+    ];
     await persist(db);
 
     const pendingCreatorsCount = user.isSuperadmin
@@ -630,12 +668,11 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     if (pathname === '/api/cron/reminders' && (method === 'GET' || method === 'POST')) {
       const cronSecret = (env.CRON_SECRET || '').trim();
       const authHeader = String(req.headers.authorization || '');
-      const isVercelCron = req.headers['x-vercel-cron'] === '1';
       if (cronSecret) {
         if (!safeEqualText(authHeader, `Bearer ${cronSecret}`)) {
           return sendJson(res, 401, { error: 'Unauthorized cron request' });
         }
-      } else if (!isVercelCron && env.VERCEL === '1') {
+      } else if (env.VERCEL === '1') {
         return sendJson(res, 401, { error: 'CRON_SECRET required' });
       }
       const cronDb = await store.load();
@@ -679,6 +716,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
     // Telegram Mini App initData auth
     if (pathname === '/api/auth/telegram-webapp' && method === 'POST') {
+      if (!checkRateLimit(`auth:${getClientIp(req)}`, 40, 60_000)) {
+        return sendJson(res, 429, { error: 'Too many login attempts. Please wait a moment.' });
+      }
       if (!botToken) {
         return sendJson(res, 503, { error: 'BOT_TOKEN is not configured on the server' });
       }
@@ -691,6 +731,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
 
     // Telegram Login Widget auth
     if (pathname === '/api/auth/telegram-widget' && method === 'POST') {
+      if (!checkRateLimit(`auth:${getClientIp(req)}`, 40, 60_000)) {
+        return sendJson(res, 429, { error: 'Too many login attempts. Please wait a moment.' });
+      }
       if (!botToken) {
         return sendJson(res, 503, { error: 'BOT_TOKEN is not configured on the server' });
       }
@@ -982,6 +1025,9 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
     if (pathname === '/api/plans/join' && method === 'POST') {
       const ctx = await requireAuth(req, res, db);
       if (!ctx) return;
+      if (!checkRateLimit(`join:${ctx.user.telegramId}`, 20, 60_000)) {
+        return sendJson(res, 429, { error: 'Too many join attempts. Please wait a minute.' });
+      }
       const body = await readJsonBody(req);
       const code = normalizeInviteCode(body.inviteCode);
       if (!code || code.length < 8) {
@@ -1194,7 +1240,12 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
       if (action === 'invite/rotate' && method === 'POST') {
         const ctx = await requirePlanAdmin(req, res, db, planId);
         if (!ctx) return;
-        ctx.plan.inviteCode = generateInviteCode();
+        const usedCodes = new Set(Object.values(db.plans).map((p) => normalizeInviteCode(p.inviteCode)));
+        let nextCode = generateInviteCode();
+        for (let i = 0; i < 5 && usedCodes.has(normalizeInviteCode(nextCode)); i++) {
+          nextCode = generateInviteCode();
+        }
+        ctx.plan.inviteCode = nextCode;
         ctx.plan.updatedAt = new Date().toISOString();
         if (ctx.plan.linkedChatId) {
           await botService.postPlanCardToChat(ctx.plan.linkedChatId, ctx.plan);
@@ -1319,6 +1370,8 @@ export function createApiApp({ env = process.env, fetchImpl = fetch } = {}) {
         hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_overview') ||
         hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_activities') ||
         hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_budget') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'view_reports') ||
+        hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'create_subplan') ||
         hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'share_summary') ||
         hasPlanPermission(ctx.membership, ctx.plan.defaultMemberPermissions, 'export_data');
       if (!canSee) {

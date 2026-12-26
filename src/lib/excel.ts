@@ -130,7 +130,8 @@ export function exportPlanToCsv(plan: PlanDocument): void {
   const stats = computePlanStats(sorted);
 
   const escapeCsv = (val: string | number | null | undefined): string => {
-    const str = val === null || val === undefined ? '' : String(val);
+    const raw = val === null || val === undefined ? '' : String(val);
+    const str = typeof val === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     if (str.includes(',') || str.includes('"') || str.includes('\n')) {
       return `"${str.replace(/"/g, '""')}"`;
     }

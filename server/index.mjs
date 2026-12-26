@@ -62,7 +62,7 @@ function serveStatic(res, pathname) {
 
   const safePath = pathname === '/' ? '/index.html' : pathname;
   const resolved = path.normalize(path.join(DIST_DIR, safePath));
-  if (!resolved.startsWith(DIST_DIR)) {
+  if (resolved !== DIST_DIR && !resolved.startsWith(DIST_DIR + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
@@ -83,6 +83,8 @@ function serveStatic(res, pathname) {
   res.writeHead(200, {
     'Content-Type': contentType,
     'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
   });
   fs.createReadStream(filePath).pipe(res);
 }

@@ -245,7 +245,8 @@ export function formatReportText(plan: PlanDocument, report: PlanReport): string
 
 export function downloadReportCsv(plan: PlanDocument, report: PlanReport): void {
   const esc = (v: string | number | null | undefined) => {
-    const s = v === null || v === undefined ? '' : String(v);
+    const raw = v === null || v === undefined ? '' : String(v);
+    const s = typeof v === 'string' && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     return s.includes(',') || s.includes('"') || s.includes('\n') ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const headers = [

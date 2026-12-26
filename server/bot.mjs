@@ -321,9 +321,15 @@ export function createBotService({
       .map((m) => m.userId);
     const unique = [...new Set(recipients)];
     let sent = 0;
-    for (const userId of unique) {
-      const ok = await sendPrivateAnnouncementToUser(plan, userId, text, prefix);
-      if (ok) sent++;
+    const BATCH_SIZE = 10;
+    for (let i = 0; i < unique.length; i += BATCH_SIZE) {
+      const batch = unique.slice(i, i + BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map((userId) => sendPrivateAnnouncementToUser(plan, userId, text, prefix))
+      );
+      for (const r of results) {
+        if (r.status === 'fulfilled' && r.value) sent++;
+      }
     }
     return { sent, total: unique.length };
   }
