@@ -22,21 +22,21 @@
 
   --navy: #0f2a4a;
   --navy-mid: #1a406d;
-  --navy-soft: #e8eef6;
+  --navy-soft: #eef2f6;
   --accent: #1d5ba8;
   --accent-text: #ffffff;
-  --accent-soft: #e8f1fc;
+  --accent-soft: #edf3fb;
 
-  --gold: #b7791f;
-  --gold-soft: #fef6e4;
-  --gold-text: #7c4d03;
+  --gold: #8a6116;
+  --gold-soft: #f6f4ee;
+  --gold-text: #6e4c10;
 
-  --success: #0d9468;
-  --success-soft: #e6f7f0;
-  --success-text: #065f46;
+  --success: #187a58;
+  --success-soft: #eef5f2;
+  --success-text: #146347;
 
-  --danger: var(--tg-danger, #c53030);
-  --danger-soft: #feecee;
+  --danger: var(--tg-danger, #b83232);
+  --danger-soft: #f9f1f1;
 
   --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.04);
   --shadow-md: 0 8px 24px rgba(15, 23, 42, 0.08);
@@ -66,23 +66,23 @@
   --text-secondary: #cbd5e1;
   --text-muted: #9ab0cc;
 
-  --navy: #0e1d33;
+  --navy: #0f1d32;
   --navy-mid: #1a2d4d;
-  --navy-soft: #172740;
+  --navy-soft: #172438;
   --accent: #60a5fa;
   --accent-text: #071324;
-  --accent-soft: rgba(96, 165, 250, 0.15);
+  --accent-soft: rgba(96, 165, 250, 0.14);
 
-  --gold: #eab308;
-  --gold-soft: rgba(234, 179, 8, 0.12);
-  --gold-text: #fde047;
+  --gold: #d4a74b;
+  --gold-soft: rgba(212, 167, 75, 0.1);
+  --gold-text: #e2be70;
 
-  --success: #22c58b;
-  --success-soft: rgba(34, 197, 139, 0.13);
-  --success-text: #6ee7b7;
+  --success: #4fb08c;
+  --success-soft: rgba(79, 176, 140, 0.11);
+  --success-text: #7ac9aa;
 
-  --danger: var(--tg-danger, #f87171);
-  --danger-soft: rgba(248, 113, 113, 0.14);
+  --danger: var(--tg-danger, #e07a7a);
+  --danger-soft: rgba(224, 122, 122, 0.12);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.35);
@@ -195,12 +195,12 @@ textarea:focus-visible {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: #fcd34d;
+  color: #ffffff;
 }
 
 .header-text {
@@ -345,8 +345,8 @@ textarea:focus-visible {
 
 .hero-currency {
   font-size: 13px;
-  font-weight: 700;
-  color: #fcd34d;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.78);
   letter-spacing: 0.01em;
 }
 
@@ -397,7 +397,7 @@ textarea:focus-visible {
 .hero-progress-fill {
   height: 100%;
   border-radius: var(--radius-pill);
-  background: #34d399;
+  background: #60a5fa;
   transition: width 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -467,11 +467,11 @@ textarea:focus-visible {
   text-decoration: underline;
 }
 
-/* Alert Banner (TBD items) — left accent rail intentionally breaks card rhythm */
+/* Alert Banner (TBD items) — quiet neutral surface with restrained left rail */
 .tbd-banner {
-  background: var(--gold-soft);
-  border: 1px solid rgba(183, 121, 31, 0.24);
-  border-left: 3px solid var(--gold);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
   border-radius: var(--radius-md);
   padding: 10px 12px;
   display: flex;
@@ -483,8 +483,8 @@ textarea:focus-visible {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: rgba(201, 138, 18, 0.16);
-  color: var(--gold-text);
+  background: var(--accent-soft);
+  color: var(--accent);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -498,7 +498,7 @@ textarea:focus-visible {
 .tbd-banner-title {
   font-size: 12.5px;
   font-weight: 700;
-  color: var(--gold-text);
+  color: var(--text);
   margin: 0 0 1px;
 }
 
@@ -511,8 +511,8 @@ textarea:focus-visible {
 
 .tbd-banner-btn {
   border: 0;
-  background: var(--gold);
-  color: #ffffff;
+  background: var(--accent);
+  color: var(--accent-text);
   font-size: 11.5px;
   font-weight: 600;
   padding: 4px 10px;
@@ -525,7 +525,7 @@ textarea:focus-visible {
 }
 
 :root[data-theme='dark'] .tbd-banner-btn {
-  color: #0f1f33;
+  color: var(--accent-text);
 }
 
 .tbd-banner-btn:hover {
@@ -982,7 +982,7 @@ textarea:focus-visible {
 }
 
 .activity-card.is-done {
-  border-color: rgba(13, 148, 104, 0.32);
+  border-color: var(--border);
   border-left: 3px solid var(--success);
 }
 
@@ -2300,8 +2300,8 @@ textarea:focus-visible {
 }
 
 .matrix-check.super {
-  background: var(--gold-soft);
-  color: var(--gold-text);
+  background: var(--navy-soft);
+  color: var(--text);
 }
 
 .switch-sm {
@@ -2397,8 +2397,8 @@ textarea:focus-visible {
 }
 
 .pending-queue-card {
-  border-color: rgba(183, 121, 31, 0.35);
-  border-left: 3px solid var(--gold);
+  border-color: var(--border);
+  border-left: 3px solid var(--accent);
 }
 
 .pending-item {
@@ -3044,17 +3044,17 @@ textarea:focus-visible {
   color: var(--accent-text);
 }
 
-/* Compact announcement bar at top of Overview — left accent rail for clear hierarchy */
+/* Compact announcement bar at top of Overview — unified neutral + accent rail */
 .overview-announcement {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 9px 12px;
   border-radius: var(--radius-sm);
-  background: var(--gold-soft);
-  border: 1px solid rgba(183, 121, 31, 0.25);
-  border-left: 3px solid var(--gold);
-  color: var(--gold-text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.4;
